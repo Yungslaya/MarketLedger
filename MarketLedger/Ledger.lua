@@ -307,6 +307,23 @@ local function eachBagItem(fn)
     end
 end
 
+-- What the RestedXP guide still needs for quests (RXP.lua): { [item ID] = amount }. Empty without RXP.
+local function questNeeds()
+    local ok, list = pcall(function() return ML.Quest.Needs() end)
+    return ok and type(list) == "table" and list or {}
+end
+
+-- How many of an item may leave the bags: what you carry minus what the guide needs for quests.
+local function questFree(id)
+    local need = id and questNeeds()[id] or 0
+    if need <= 0 then return math.huge end
+    local have = 0
+    eachBagItem(function(_, _, item)
+        if item.itemID == id then have = have + (item.stackCount or 0) end
+    end)
+    return max(0, have - need)
+end
+
 -- Output link and schematic of a recipe. Recipes never change, so each is looked up once per session.
 local recipeCache = {}
 local function recipeData(id)
@@ -906,6 +923,20 @@ local function act(entry)
         return
     end
     if entry.id and blacklist()[entry.id] then return end
+    if entry.page == "Auction" or entry.page == "Vendor" then
+        -- Last check before anything is sold: never dip into what a quest in your guide needs.
+        local id = entry.id or (type(entry.link) == "string" and tonumber(entry.link:match("item:(%d+)")))
+        local free = questFree(id)
+        if free < (entry.qty or 1) then
+            if isPrepared(entry) then clearPrepared() end
+            if free < 1 then
+                refresh()
+                setStatus("Kept for a quest in your guide.")
+                return
+            end
+            entry.qty = free
+        end
+    end
     if entry.page == "Auction" then
         if submitPrepared and isPrepared(entry) then submitPrepared()
         elseif checkOpen() then prepare(entry)
@@ -987,6 +1018,13 @@ local function sellStepLine(i, step, name, match, progress)
     end
     if progress.done[i] then return end
     left = max(1, min(left, qty))
+    -- A plan never sells what a quest in your guide needs, however old the plan is.
+    local free = match and questFree(match.id) or math.huge
+    if free < 1 then
+        return { title = name, plan = i, note = "Kept for a quest in your guide.", page = "Plan",
+            action = "Quest (RXP)", canSkip = true }
+    end
+    left = min(left, free)
     local auction = step.action == "Auction" and type(step.price) == "number"
     return { title = name .. " ×" .. left, plan = i, note = step.note, page = step.action,
         action = match and (step.note or step.action) or "Not in bags",
@@ -1377,12 +1415,26 @@ local function compute(pct, wantPage)
     local reserve, tools = guideNeeds()
     table.sort(rows, byGain)
 
+    -- What the RestedXP guide still needs for quests is held back first. Soulbound copies count
+    -- before the ones you could sell.
+    local questLeft = {}
+    for id, amount in pairs(questNeeds()) do questLeft[id] = amount end
+    for _, wantBound in ipairs({ true, false }) do
+        for _, row in ipairs(rows) do
+            if row.bound == wantBound then
+                row.quest = min(row.count, questLeft[row.id] or 0)
+                if row.quest > 0 then questLeft[row.id] = questLeft[row.id] - row.quest end
+            end
+        end
+    end
+
     -- How many of each item may be offered: spare stock (after the guide's needs) times the stock limit.
     local stock, market = {}, {}
     for _, row in ipairs(rows) do
         local held = reserve[row.id] or reserve[row.name] or 0
-        row.spare = max(0, row.count - held)
-        reserve[row.id] = max(0, held - row.count)
+        local free = row.count - row.quest
+        row.spare = max(0, free - held)
+        reserve[row.id] = max(0, held - free)
         local keep = plan.keep[row.key]
         -- A lone spare item is offered whole (half of 1 rounds down to 0), except profession tools.
         local single = row.spare == 1 and pct > 0 and not tools[row.id]
@@ -1503,8 +1555,9 @@ local function compute(pct, wantPage)
         local category = (action == "Auction" or action == "Vendor") and action or "Keep"
         if category == wantPage and (used == 0 or qty > 0 or row.count > used) then
             local reason = "Stock limit"
-            if used > 0 then reason = "For crafting"
-            elseif row.spare < row.count then reason = "For your guide"
+            if row.quest > 0 and qty == 0 and used == 0 then reason = "Quest (RXP)"
+            elseif used > 0 then reason = "For crafting"
+            elseif row.spare < row.count - row.quest then reason = "For your guide"
             elseif tools[row.id] and qty == 0 then reason = "Tool"
             elseif action == "Check price" and row.signature and fakeAsks()[row.signature] then
                 reason = "Only a fake listing (" .. money(fakeAsks()[row.signature].ask) .. ")"
@@ -1524,11 +1577,34 @@ local function compute(pct, wantPage)
                 page = category, id = row.id, name = row.name, action = action .. (qty > 0 and " ×" .. qty or ""),
                 auction = money(row.net), vendor = money(row.vendor), reason = reason,
                 link = row.link, bound = row.bound, qty = qty, listed = row.listed, signature = row.signature,
-                deposit = deposit, vendorEach = row.vendor,
+                deposit = deposit, vendorEach = row.vendor, quest = row.quest > 0 and row.quest or nil,
                 button = category == "Auction" and "Prepare" or category == "Vendor" and "Sell" or nil,
             }
         end
     end
+    -- Quest items the guide still needs, so the AI never plans to sell them.
+    local questLines, questSeen = {}, {}
+    for _, row in ipairs(rows) do
+        if row.quest > 0 then
+            local name = row.name or tostring(row.id)
+            local kept = questSeen[name]
+            if not kept then
+                kept = { name = name, count = 0, quest = 0 }
+                questSeen[name] = kept
+                questLines[#questLines + 1] = kept
+            end
+            kept.count, kept.quest = kept.count + row.count, kept.quest + row.quest
+        end
+    end
+    if #questLines > 0 then
+        report[#report + 1] = "Kept for quests (keep, needed for a quest: the player's RestedXP guide still needs "
+            .. "these; never sell, auction, vendor or craft with the kept amount):"
+        report[#report + 1] = "name | in bags | kept for quests"
+        for _, kept in ipairs(questLines) do
+            report[#report + 1] = table.concat({ kept.name, kept.count, kept.quest }, " | ")
+        end
+    end
+
     report[#report + 1] = "Craft opportunities (sell the materials, or craft or smelt them):"
     for _, recipe in ipairs(recipeReport) do report[#report + 1] = recipe end
     if #recipeReport == 0 then report[#report + 1] = "none" end
@@ -1742,6 +1818,9 @@ local function onRowEnter(self)
         if entry.deposit then
             GameTooltip:AddLine(("Deposit: about %s. You get it back if it sells."):format(money(entry.deposit)), 0.8, 0.8, 0.8, true)
         end
+        if entry.quest then
+            GameTooltip:AddLine(("Keep %d: needed for a quest in your guide."):format(entry.quest), 1, 0.82, 0, true)
+        end
         if entry.page ~= "Farm" then
             GameTooltip:AddLine(MenuUtil and MenuUtil.CreateContextMenu and "Right-click: always keep, vendor or auction"
                 or "Right-click to blacklist this item")
@@ -1823,6 +1902,8 @@ local PROMPT = table.concat({
         .. "For every craft opportunity line, smelting included, say whether to sell the raw materials or craft them, using its extra net per craft and verdict. Suggest a Craft step only when the verdict says craft it. "
         .. "Worn gear lines, when present, show what the character has equipped. Never sell or vendor worn gear. "
         .. "Use it to say when a bag item is better than what is worn, and say to equip it instead of selling it. "
+        .. "Kept for quests lines, when present, list items the player's leveling guide still needs for a quest. "
+        .. "Never sell, auction or vendor the kept amount and never craft with it; say to keep it for the quest. "
         .. "Flip options, when present, are cheap listings to buy and resell. Suggest at most three, the safest first "
         .. "(high sale rate, many sold per day), only when the expected profit is worth the risk. "
         .. "Fast flips (TSM sold per day 1 or more) are often gone before this plan is used: tell the player to buy "
@@ -1880,10 +1961,18 @@ end
 
 -- Reads the report back: what can be sold and crafted, by lower-case name.
 local function parseReport(report)
-    local info, inCrafts, inFlips = { items = {}, crafts = {}, flips = {} }, false, false
+    local info, inCrafts, inFlips = { items = {}, crafts = {}, flips = {}, quest = {} }, false, false
+    local inQuest = false
     for line in report:gmatch("[^\r\n]+") do
         local parts = split(line, " | ")
         local n = #parts
+        if line:find("^Kept for quests") then
+            inQuest = true
+        elseif inQuest and n == 3 and parts[2]:match("^%d+$") and parts[3]:match("^%d+$") then
+            info.quest[trim(parts[1]):lower()] = tonumber(parts[3])
+        elseif inQuest and not line:find("^name | ") then
+            inQuest = false
+        end
         if line:find("^Flip options") then
             inFlips = true
         elseif inFlips and n == 8 and parts[8]:match("^%d+$") and parts[2]:match("^%d+$") then
@@ -1973,7 +2062,8 @@ local function parsePlan(reply, report)
                 end
             elseif not item and not crafted[key] then skip(parts[2], "not in your scan")
             elseif amount < 1 then skip(parts[2], "no amount to sell")
-            elseif item and item.available < 1 and not crafted[key] then skip(item.name, "kept for your professions")
+            elseif item and item.available < 1 and not crafted[key] then
+                skip(item.name, info.quest[key] and "kept for a quest" or "kept for your professions")
             else
                 local made = crafted[key]
                 -- Something you are about to craft sells what the craft makes, even if a few are in your bags already.
@@ -2211,6 +2301,11 @@ refresh = function()
     lines, adviceReport = compute(pct, page)
     display(lines)
     updateGuide()
+end
+
+-- The RestedXP guide moved to another step: show the new quest needs straight away.
+ML.Quest.OnChange = function()
+    if panel and panel:IsShown() then refresh() end
 end
 
 -- ---------- 5. Price scan ----------
@@ -2777,6 +2872,7 @@ function ML:Toggle()
     if panel and panel:IsShown() then panel:Hide(); return end
     if not panel then build() end
     panel:Show()
+    pcall(ML.Quest.Refresh, true)   -- opening the window reads the RestedXP guide again
     refresh()
     if not queue then setStatus(openingStatus()) end
 end

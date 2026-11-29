@@ -20,7 +20,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 # Same number as the Market Ledger release it ships with.
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 
 # ---------- finding WoW ----------
 
@@ -104,11 +104,23 @@ def _number(text):
 
 
 def parse_report(report):
-    """Returns {"scan": unix time or None, "items": {lower name: row}, "crafts": {lower name: row}}."""
+    """Returns {"scan": unix time or None, "items": {lower name: row}, "crafts": {lower name: row},
+    "flips": {lower name: row}, "quest": {lower name: amount kept for quests}}."""
     scan = re.search(r"Last completed scan \(Unix time\): (\d+)", report)
-    info = {"scan": int(scan.group(1)) if scan else None, "items": {}, "crafts": {}, "flips": {}}
-    in_crafts = in_flips = False
+    info = {"scan": int(scan.group(1)) if scan else None, "items": {}, "crafts": {}, "flips": {}, "quest": {}}
+    in_crafts = in_flips = in_quest = False
     for line in report.splitlines():
+        if line.startswith("Kept for quests"):
+            in_quest = True
+            continue
+        if in_quest:
+            parts = [part.strip() for part in line.rsplit(" | ", 2)]
+            if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+                info["quest"][parts[0].lower()] = int(parts[2])
+                continue
+            if line.startswith("name | "):
+                continue
+            in_quest = False
         if line.startswith("Flip options"):
             in_flips = True
             continue
@@ -181,6 +193,8 @@ GUIDANCE = (
     "For every craft opportunity line, smelting included, say whether to sell the raw materials or craft them, using its extra net per craft and verdict. Suggest a Craft step only when the verdict says craft it. "
     "Worn gear lines, when present, show what the character has equipped. Never sell or vendor worn gear. "
     "Use it to say when a bag item is better than what is worn, and say to equip it instead of selling it. "
+    "Kept for quests lines, when present, list items the player's leveling guide still needs for a quest. "
+    "Never sell, auction or vendor the kept amount and never craft with it; say to keep it for the quest. "
     "Flip options, when present, are cheap listings to buy and resell. Suggest at most three, the safest first "
     "(high sale rate, many sold per day), only when the expected profit is worth the risk. "
     "Fast flips (TSM sold per day 1 or more) are often gone before this plan is used: tell the player to buy "
@@ -300,7 +314,8 @@ def parse_plan(reply, report):
                 made["sold"] = True
             elif item:
                 if item["available"] < 1:
-                    skipped.append(f"{item['name']}: kept for your professions")
+                    why = "kept for a quest" if key in info["quest"] else "kept for your professions"
+                    skipped.append(f"{item['name']}: {why}")
                     continue
                 amount = min(amount, item["available"])
             step = {"action": SELL_ACTIONS[action], "name": made["name"] if made else item["name"], "qty": amount}

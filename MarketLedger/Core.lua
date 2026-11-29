@@ -6,6 +6,7 @@
                                 gives the Farm tab its picks and Map buttons, and shares its theme.
     TradeSkillMaster (optional) and Shortest Path Forever (optional) are reached from Ledger.lua
     and through ProfessionPal's map guide.
+    RestedXP Guides (optional) - quest items its running guide still needs are kept (RXP.lua).
 
   Market Ledger began as a part of ProfessionPal. Saved prices, plans and settings are copied
   over from ProfessionPal the first time this addon loads.

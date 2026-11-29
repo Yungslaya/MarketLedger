@@ -2,9 +2,9 @@
 ## Title: Market Ledger
 ## Notes: Scan your bags at the Auction House and see what to auction, vendor, craft, keep or farm. Type /ledger
 ## Author: Yungslaya
-## Version: 1.7.1
+## Version: 1.7.2
 ## SavedVariables: MarketLedgerDB
-## OptionalDeps: ProfessionPal, TradeSkillMaster, Auctionator, ShortestPathForever
+## OptionalDeps: ProfessionPal, TradeSkillMaster, Auctionator, ShortestPathForever, RXPGuides
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 
 EmporiumTheme.lua
@@ -17,6 +17,7 @@ Locale_ruRU.lua
 Locale_zhCN.lua
 History.lua
 LedgerPlan.lua
+RXP.lua
 Ledger.lua
 Gear.lua
 Flip.lua

@@ -2,6 +2,15 @@
 
 Every released version, newest first.
 
+## 1.7.2 (2026-11-28)
+
+- **Keeps your RestedXP quest items.** With RestedXP Guides running, items your current guide still needs for quests go on the Keep tab as "Quest (RXP)". Only the amount the quest needs is kept; the rest can still be sold.
+- **Never sold by mistake.** Kept quest items are blocked from auction and vendor clicks, and saved plans skip them.
+- **AI help knows too.** Copy for AI and the Companion list them as "Kept for quests", so the advice never says to sell them.
+- **Works without RestedXP.** Without it, nothing changes.
+
+Fully restart WoW after updating (new files were added).
+
 ## 1.7.1 (2026-11-28)
 
 - **Posting finds every stack.** Two stacks of the same item could look different to the game, so a click said no stack was found. Fixed.
