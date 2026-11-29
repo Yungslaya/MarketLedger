@@ -275,6 +275,28 @@ local function canLearn(row)
     return book and mine
 end
 
+-- WoW puts the level you were when you got an item (and your spec) into its link, so two stacks of
+-- the same Mageweave Cloth can have different links. Matching links exactly skipped the other stacks
+-- ("No eligible bag stack" on every click). Items are compared without those parts.
+local coreCache = {}
+local function itemCore(link)
+    local core = coreCache[link]
+    if core then return core end
+    local body = link:match("item:([%-%d:]+)")
+    if not body then return link end
+    local fields = {}
+    for value in (body .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = value end
+    for i = 8, 10 do if fields[i] then fields[i] = "" end end   -- unique ID, link level, spec
+    core = table.concat(fields, ":")
+    coreCache[link] = core
+    return core
+end
+local function sameItem(a, b)
+    if a == b then return true end
+    return type(a) == "string" and type(b) == "string" and itemCore(a) == itemCore(b)
+end
+ML.SameItem = sameItem
+
 -- Calls fn(bag, slot, item) for every filled bag slot. Stops early when fn returns true.
 local function eachBagItem(fn)
     for bag = 0, NUM_BAG_SLOTS + (NUM_REAGENTBAG_SLOTS or 0) do
@@ -391,7 +413,7 @@ local function findAuctionStack(link)
     for _, wantSpecial in ipairs({ false, true }) do
         eachBagItem(function(bag, slot, item)
             if specialBag(bag) ~= wantSpecial then return end
-            if item.hyperlink ~= link or item.isBound or item.isLocked or isQuestItem(bag, slot) then return end
+            if not sameItem(item.hyperlink, link) or item.isBound or item.isLocked or isQuestItem(bag, slot) then return end
             local location = ItemLocation:CreateFromBagAndSlot(bag, slot)
             if read(ah.IsSellItemValid, location) == false then return end
             foundBag, foundSlot, foundItem, foundLocation = bag, slot, item, location
@@ -406,7 +428,7 @@ end
 local function countAuctionable(link)
     local normal, special = 0, 0
     eachBagItem(function(bag, slot, item)
-        if item.hyperlink ~= link or item.isBound or item.isLocked or isQuestItem(bag, slot) then return end
+        if not sameItem(item.hyperlink, link) or item.isBound or item.isLocked or isQuestItem(bag, slot) then return end
         if specialBag(bag) then special = special + (item.stackCount or 0)
         else normal = normal + (item.stackCount or 0) end
     end)
@@ -440,6 +462,17 @@ local function prepareListing(row)
     clearPrepared()
     prepareRequest = prepareRequest + 1
     local request = prepareRequest
+    -- Something you flipped is never listed under what you paid. Following a cheaper listing down
+    -- once sold Charged Scorpid Boots at a loss; now the price stops at break-even and says so.
+    -- (To sell at a loss on purpose, type the price in the Auction House yourself.)
+    local itemID = row.id or (type(row.link) == "string" and tonumber(row.link:match("item:(%d+)")))
+    local paid = itemID and ML.Flip and ML.Flip.PaidEach and ML.Flip.PaidEach(itemID)
+    if paid and type(row.listed) == "number" and floor(row.listed * 0.95) < paid then
+        local even = math.ceil(paid / 0.95)
+        row.liveNote = ("%s would lose money (you paid %s each). Listing at %s, your break-even."):format(
+            money(row.listed), money(paid), money(even))
+        row.listed, row.net = even, floor(even * 0.95)
+    end
     trace(("Prepare #%d: quantity %s, unit price %s"):format(request, tostring(row.qty), tostring(row.listed)))
     if not open or ML:InCombat() then trace("Auction House closed or player in combat."); return end
     local frame = AuctionHouseFrame
@@ -452,7 +485,12 @@ local function prepareListing(row)
     local bag, slot, item, location = findAuctionStack(row.link)
     if not bag then
         trace("No eligible bag stack matched the recommendation.")
-        setStatus("Could not find an eligible stack. Scan Bags again.")
+        -- Nothing left (all posted): say so and tick the row off. Some left but locked: WoW is still
+        -- finishing the last post.
+        local left = itemID and ML:Count(itemID, true) or 0
+        setStatus(left > 0 and "WoW is still posting the last stack. Click again in a moment."
+            or "All of this is posted.")
+        refresh()
         return
     end
 
@@ -472,7 +510,7 @@ local function prepareListing(row)
             if selected and stillThere(selected) then
                 local ok, selectedBag, selectedSlot = pcall(selected.GetBagAndSlot, selected)
                 if (ok and selectedBag == bag and selectedSlot == slot)
-                    or read(C_Item.GetItemLink, selected) == row.link then
+                    or sameItem(read(C_Item.GetItemLink, selected), row.link) then
                     return sell, field
                 end
             end
@@ -716,16 +754,7 @@ function ML.LiveResults(event, resultKey)
     livePending = nil
     applyLive(wait.row, lowestOtherAsk(event, resultKey), wait.scanPrice, wait.itemID,
         event == "COMMODITY_SEARCH_RESULTS_UPDATED")
-    -- Something you flipped: never list it under what you paid without asking first.
-    local row = wait.row
-    local paid = ML.Flip and ML.Flip.PaidEach and ML.Flip.PaidEach(wait.itemID)
-    if paid and type(row.listed) == "number" and floor(row.listed * 0.95) < paid and not row.lossOk then
-        row.lossOk = true
-        setStatus(("Listing at %s loses money: you paid %s each. Click Prepare again to list anyway, or hold it.")
-            :format(money(row.listed), money(paid)))
-        return true
-    end
-    prepareListing(row)
+    prepareListing(wait.row)
     return true
 end
 
@@ -791,7 +820,7 @@ local function sellToVendor(entry)
     end
     local splitBag, splitSlot
     local handled = eachBagItem(function(bag, slot, item)
-        if item.hyperlink ~= entry.link or (item.isBound == true) ~= entry.bound or item.isLocked
+        if not sameItem(item.hyperlink, entry.link) or (item.isBound == true) ~= entry.bound or item.isLocked
             or isQuestItem(bag, slot) then return end
         local _, vendor = itemDetails(item.hyperlink)
         if item.hasNoValue or type(vendor) ~= "number" or vendor <= 0 then
@@ -1109,7 +1138,7 @@ local function guideNeeds()
     for id in pairs(ML.BASIC_TOOLS) do tools[id] = true end
     for _, def in ipairs(ML.professions) do
         if def.tool and def.tool[1] then tools[def.tool[1]] = true end
-        local skill = ML:GetSkill(def)
+        local skill = not ML.db.ledgerNoReserve and ML:GetSkill(def)   -- reserves can be turned off
         local step = skill and skill > 0 and ML:StepFor(def, skill)
         for _, mat in ipairs(step and step.mats or {}) do
             local needed = ML.CraftsFor(step, skill, step.to) * (mat[2] or 1)
@@ -1130,8 +1159,9 @@ end
 local function stockPlan(char, pct)
     ML.db.ledgerStockPlans = ML.db.ledgerStockPlans or {}
     local plan = ML.db.ledgerStockPlans[char]
-    if not plan or plan.percent ~= pct or plan.v ~= 2 then
-        plan = { percent = pct, keep = {}, v = 2 }
+    local noReserve = ML.db.ledgerNoReserve and true or nil
+    if not plan or plan.percent ~= pct or plan.v ~= 2 or plan.noReserve ~= noReserve then
+        plan = { percent = pct, keep = {}, v = 2, noReserve = noReserve }
         ML.db.ledgerStockPlans[char] = plan
     end
     return plan
@@ -1429,6 +1459,9 @@ local function compute(pct, wantPage)
     local report = { "Market Ledger report v1", "All prices are copper per unit. Listings are asking prices.",
         "Stock limit: " .. pct .. "%",
         "Last completed scan (Unix time): " .. tostring(ML.db.ledgerScanAt or "unknown"), REPORT_COLUMNS }
+    if ML.db.ledgerNoReserve then
+        table.insert(report, 4, "Profession guide reserves: off (the player chose to sell guide materials too)")
+    end
     for _, row in ipairs(rows) do
         local used = row.bound and 0 or min(row.offer, allocated[row.id] or 0)
         allocated[row.id] = (allocated[row.id] or 0) - used
@@ -2454,6 +2487,25 @@ local function build()
     local suffix = ML.UIText(panel, 15, ML.C.white)
     suffix:SetPoint("LEFT", panel.percent, "RIGHT", 4, 0)
     suffix:SetText("% of spare stock")
+    -- Hold materials for your next profession guide step, or sell them like anything else.
+    local function reserveText() return ML.db.ledgerNoReserve and "Guide mats: Sell" or "Guide mats: Save" end
+    local function reserveTip(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Guide mats")
+        GameTooltip:AddLine("Save: keeps what your next profession guide step needs, like Linen Cloth for bandages.", 1, 1, 1, true)
+        GameTooltip:AddLine("Sell: sells those too. One of each profession tool is still kept.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end
+    local reserveButton = ML.UIButton(panel, reserveText(), 124, 24, function(self)
+        ML.db.ledgerNoReserve = not ML.db.ledgerNoReserve or nil
+        self:SetText(reserveText())
+        reserveTip(self)
+        refresh()
+    end)
+    reserveButton:SetPoint("LEFT", suffix, "RIGHT", 12, 0)
+    reserveButton:HookScript("OnEnter", reserveTip)
+    reserveButton:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
     local scale = ML.UIButton(panel, "Scale", 68, 28, function(self)
         local nextScale = (ML.db.ledgerScale or 1) + 0.1

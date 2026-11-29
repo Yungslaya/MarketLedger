@@ -2,6 +2,15 @@
 
 Every released version, newest first.
 
+## 1.7.1 (2026-11-28)
+
+- **Posting finds every stack.** Two stacks of the same item could look different to the game, so a click said no stack was found. Fixed.
+- **Bad TSM prices skipped.** An item TSM says sells for over 10 times its cheapest listing is no longer shown as a flip, and is never bought.
+- **Sales counted right.** Sold mail now counts how many items sold, not 1 every time. Flip results show profit or loss in green or red.
+- **Better gear picks.** Crit and hit are no longer counted 14 times too high. Shamans start as Strength. Armor lighter than your class wears is not listed, nor weapons you have not learned. Wands count for casters, and one-school spell damage counts only for classes that use it.
+
+Type `/reload` after updating.
+
 ## 1.7.0 (2026-11-22)
 
 - **New Gear tab: cheap upgrades.** At the Auction House, click **Scan Gear**. Market Ledger reads the whole Auction House once and lists the gear that beats what you are wearing, up to a highest price you pick. Each bonus ("of the Bear", "of the Owl") has its own price and is judged by itself.

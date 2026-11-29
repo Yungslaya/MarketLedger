@@ -47,6 +47,13 @@ local SLOW_CHEAP = 0.70         -- and is listed under 70% of the usual price
 local SLOW_PROFIT, SLOW_SHARE = 10000, 0.40 -- at least 1g and 40% of the cost
 local SLOW_OLD = 24 * 60 * 60   -- slow flips stay on the list this long after a scan
 local MOST = 40                 -- rows shown
+local MAX_GAIN = 10             -- a usual price over 10 times the cheapest listing is bad TSM data, not a flip
+                                -- (A Wooden Leg: four on sale at 4s, TSM said it sells for 5g 75s)
+
+-- Can the usual price be trusted next to what it is listed for?
+local function believable(unit, market)
+    return type(unit) == "number" and type(market) == "number" and unit * MAX_GAIN >= market
+end
 local BATCH = 300               -- items checked per frame after a scan
 local BUDGETS = { 5000, 10000, 50000, 200000, 1000000, 0 }   -- "Spend up to" choices in copper; 0 = any
 
@@ -211,6 +218,7 @@ local function bestFlip(id, listings, budget, onlySlow)
     if not kind or (onlySlow and kind ~= "slow") then return end
     local slow = kind == "slow"
     if slow and listings[1] >= data.market * SLOW_CHEAP then return end
+    if not believable(listings[1], data.market) then return end
     local _, _, _, _, _, _, _, _, _, _, vendor = read((C_Item and C_Item.GetItemInfo) or GetItemInfo, id)
     local n = #listings / 2
     -- with all KEEP listings saved there may be more above them: never buy the last one kept, so the
@@ -268,7 +276,7 @@ local function tsmFlip(id, budget)
     local rate = data.saleRate or 0
     if rate < MIN_RATE or (data.soldPerDay or 0) < MIN_PER_DAY then return end
     local unit = ML:MinBuyout(id)
-    if not unit or unit >= data.market * CHEAP then return end
+    if not unit or unit >= data.market * CHEAP or not believable(unit, data.market) then return end
     local _, _, _, _, _, _, _, stack, _, _, vendor = read((C_Item and C_Item.GetItemInfo) or GetItemInfo, id)
     -- stackable goods: up to 20 (or what the spend limit allows); anything else: one
     local qty = 1
@@ -436,7 +444,9 @@ end
 local lastMail = {}
 local function readSale(index)
     if type(index) ~= "number" or not GetInboxInvoiceInfo then return end
-    local kind, name, _, bid, _, _, cut, _, _, count = read(GetInboxInvoiceInfo, index)
+    -- type, item, buyer, bid, buyout, deposit, cut, money delay, eta hour, eta minute, count
+    -- (count is the 11th value; reading the 10th made every sale look like 1 item)
+    local kind, name, _, bid, _, _, cut, _, _, _, count = read(GetInboxInvoiceInfo, index)
     if kind ~= "seller" or type(name) ~= "string" or type(bid) ~= "number" then return end
     count = type(count) == "number" and count > 0 and count or 1
     -- the same mail can be taken twice in a moment (money, then the whole mail): count it once
@@ -538,6 +548,12 @@ function Flip.Results(event, resultKey)
     local profitText = ""
     local data = ML:MarketData(id)
     if data and data.market then
+        if not believable(floor(total / qty), data.market) then
+            state[id] = nil
+            changed(("Not bought: TSM says %s sells for %s, but it is listed for %s. That price looks wrong.")
+                :format(s.flip.name, money(data.market), money(floor(total / qty))))
+            return true
+        end
         local resell = nextUnit and min(data.market, nextUnit - 1) or data.market
         local _, _, _, _, _, _, _, _, _, _, vendor = read((C_Item and C_Item.GetItemInfo) or GetItemInfo, id)
         local deposit = ML.Deposit and ML.Deposit(type(vendor) == "number" and vendor or 0, qty) or 0
@@ -700,9 +716,12 @@ function Flip.Lines()
         if open then
             for _, item in ipairs(results.items) do
                 lines[#lines + 1] = { page = "Flip", flipResult = item, wide = true,
-                    title = ("   %s: bought %d for %s, sold %d for %s%s"):format(item.name, item.bought, money(item.spent),
-                        item.sold, money(item.earned), item.left > 0 and (", " .. item.left .. " left") or ""),
-                    action = item.sold > 0 and ((item.profit >= 0 and "+" or "-") .. money(math.abs(item.profit))) or "" }
+                    -- profit goes in the line itself; a separate action column overlaps wide rows
+                    title = ("   %s: bought %d for %s, sold %d for %s%s%s"):format(item.name, item.bought, money(item.spent),
+                        item.sold, money(item.earned),
+                        item.sold > 0 and (item.profit >= 0 and (". |cff40ff40Profit +" .. money(item.profit) .. "|r")
+                            or (". |cffff6060Loss " .. money(-item.profit) .. "|r")) or "",
+                        item.left > 0 and (", " .. item.left .. " left") or "") }
             end
             lines[#lines + 1] = { page = "Flip", flipControl = "clear", wide = true, button = "Clear",
                 title = "   Start the flip record over" }

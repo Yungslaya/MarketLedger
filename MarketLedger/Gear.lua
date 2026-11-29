@@ -87,18 +87,25 @@ end
 -- ---------- 2. Roles and what each stat is worth ----------
 -- Each line: a piece of the game's stat name, and what one point is worth. The first match wins.
 -- Armor is "RESISTANCE0". These are our own rough numbers for leveling gear.
+-- "Health per 5" (HEALTH_REGEN) is a small extra for everyone. It must come before "REGEN", which
+-- means mana per 5 for casters and healers; without it a +4 health ring beat +4 Intellect and spell power.
 
+local HP5 = { "HEALTH_REGEN", 0.4 }
+-- The game gives crit and hit as rating points: an item that says "+1% critical strike" reads as 14.
+-- The weights below are per 1%, so they are divided by this. (Counting 14 x the 1% number made
+-- cloth bracers with +1% crit look 767% better than plate for a warrior.)
+local RATING = 14
 local WEIGHTS = {
-    tank = { { "_VS_", 0 }, { "FERAL", 0 }, { "STAMINA", 1 }, { "RESISTANCE0", 0.06 }, { "DEFENSE", 1 },
+    tank = { HP5, { "_VS_", 0 }, { "FERAL", 0 }, { "STAMINA", 1 }, { "RESISTANCE0", 0.06 }, { "DEFENSE", 1 },
         { "DODGE", 6 }, { "PARRY", 6 }, { "BLOCK", 0.3 }, { "STRENGTH", 0.6 }, { "AGILITY", 0.5 },
-        { "ATTACK_POWER", 0.3 }, { "DAMAGE_PER_SECOND", 2 }, { "HIT", 3 }, { "CRIT", 3 } },
-    strength = { { "_VS_", 0 }, { "FERAL", 0 }, { "STRENGTH", 1 }, { "AGILITY", 0.6 }, { "STAMINA", 0.5 },
-        { "ATTACK_POWER", 0.5 }, { "CRIT", 8 }, { "HIT", 8 }, { "DAMAGE_PER_SECOND", 3 }, { "RESISTANCE0", 0.01 } },
-    agility = { { "_VS_", 0 }, { "FERAL", 0 }, { "AGILITY", 1 }, { "STRENGTH", 0.5 }, { "STAMINA", 0.5 },
-        { "ATTACK_POWER", 0.5 }, { "CRIT", 8 }, { "HIT", 8 }, { "DAMAGE_PER_SECOND", 3 }, { "RESISTANCE0", 0.01 } },
-    caster = { { "_VS_", 0 }, { "HEALING", 0.4 }, { "SPELL", 1.2 }, { "INTELLECT", 1 }, { "STAMINA", 0.6 },
+        { "ATTACK_POWER", 0.3 }, { "DAMAGE_PER_SECOND", 2 }, { "HIT", 3 / RATING }, { "CRIT", 3 / RATING } },
+    strength = { HP5, { "_VS_", 0 }, { "FERAL", 0 }, { "STRENGTH", 1 }, { "AGILITY", 0.6 }, { "STAMINA", 0.5 },
+        { "ATTACK_POWER", 0.5 }, { "CRIT", 8 / RATING }, { "HIT", 8 / RATING }, { "DAMAGE_PER_SECOND", 3 }, { "RESISTANCE0", 0.01 } },
+    agility = { HP5, { "_VS_", 0 }, { "FERAL", 0 }, { "AGILITY", 1 }, { "STRENGTH", 0.5 }, { "STAMINA", 0.5 },
+        { "ATTACK_POWER", 0.5 }, { "CRIT", 8 / RATING }, { "HIT", 8 / RATING }, { "DAMAGE_PER_SECOND", 3 }, { "RESISTANCE0", 0.01 } },
+    caster = { HP5, { "_VS_", 0 }, { "HEALING", 0.4 }, { "SPELL", 1.2 }, { "INTELLECT", 1 }, { "STAMINA", 0.6 },
         { "SPIRIT", 0.4 }, { "REGEN", 2.5 }, { "RESISTANCE0", 0.01 } },
-    healer = { { "_VS_", 0 }, { "HEALING", 1.2 }, { "SPELL", 0.8 }, { "INTELLECT", 1 }, { "SPIRIT", 0.8 },
+    healer = { HP5, { "_VS_", 0 }, { "HEALING", 1.2 }, { "SPELL", 0.8 }, { "INTELLECT", 1 }, { "SPIRIT", 0.8 },
         { "REGEN", 3 }, { "STAMINA", 0.4 }, { "RESISTANCE0", 0.01 } },
 }
 local ROLE_NAME = { tank = "Tank", strength = "Damage (Strength)", agility = "Damage (Agility)",
@@ -107,7 +114,7 @@ local ROLE_NAME = { tank = "Tank", strength = "Damage (Strength)", agility = "Da
 local CLASS_ROLES = {
     WARRIOR = { "strength", "tank" }, PALADIN = { "strength", "tank", "healer" }, ROGUE = { "agility" },
     HUNTER = { "agility" }, DRUID = { "agility", "tank", "caster", "healer" },
-    SHAMAN = { "caster", "strength", "healer" }, MAGE = { "caster" }, WARLOCK = { "caster" },
+    SHAMAN = { "strength", "caster", "healer" }, MAGE = { "caster" }, WARLOCK = { "caster" },
     PRIEST = { "caster", "healer" },
 }
 
@@ -132,8 +139,19 @@ function Gear.Role()
     return roles[1], roles
 end
 
+-- "Arcane Damage", "Shadow Damage"...: spell damage for one school only. It counts for a caster whose
+-- class uses that school, a bit under plain spell damage. Any other school is worth nothing.
+local SCHOOLS = { MAGE = "FIRE FROST ARCANE", WARLOCK = "SHADOW FIRE", PRIEST = "SHADOW HOLY",
+    SHAMAN = "NATURE FIRE FROST", DRUID = "NATURE ARCANE" }
+local SCHOOL_WORTH = 0.8
+
 local function worth(role, key)
     key = key:upper()
+    local school = key:match("ITEM_MOD_(%u+)_DAMAGE_DONE")
+    if school and school ~= "SPELL" then
+        local _, class = read(UnitClass, "player")
+        return role == "caster" and (SCHOOLS[class] or ""):find(school, 1, true) and SCHOOL_WORTH or 0
+    end
     for _, pair in ipairs(WEIGHTS[role]) do
         if key:find(pair[1], 1, true) then return pair[2] end
     end
@@ -168,15 +186,42 @@ local function statName(key)
     return type(text) == "string" and text ~= "" and text or key
 end
 
+-- The heaviest armor a class wears: before level 40, then from 40 on (1 cloth, 2 leather, 3 mail,
+-- 4 plate). Lighter armor in a body slot is never listed. Cloaks count as cloth and are always fine.
+local BEST_ARMOR = { WARRIOR = { 3, 4 }, PALADIN = { 3, 4 }, HUNTER = { 2, 3 }, SHAMAN = { 2, 3 },
+    ROGUE = { 2, 2 }, DRUID = { 2, 2 } }
+local function tooLight(class, level, where, item)
+    local best = BEST_ARMOR[class]
+    if not best or where == "INVTYPE_CLOAK" then return false end
+    local lookup = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local _, _, _, _, _, kind, sub = read(lookup, item)
+    if kind ~= 4 or type(sub) ~= "number" or sub < 1 or sub > 4 then return false end   -- not cloth to plate
+    return sub < best[level >= 40 and 2 or 1]
+end
+
 local RANGED = { INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true }
 
--- noDamage: leave weapon damage out. A bow or gun is only a stat stick unless you are a hunter.
-local function score(role, stats, noDamage)
+-- A caster's or healer's ranged item is a wand, and they do shoot it. Leveling guides rank wands by
+-- damage alone, so one point of wand DPS counts like one point of Intellect. A melee weapon's DPS is 2-3.
+local WAND_DPS = 1
+
+-- What one point of DPS is worth on a ranged item. Nil = the role's own number (a hunter's bow or gun).
+-- 0 = a bow or gun that is only a stat stick (warrior, rogue).
+local function rangedWorth(role, class)
+    if role == "caster" or role == "healer" then return WAND_DPS end
+    if class ~= "HUNTER" then return 0 end
+end
+
+-- What one point of this stat counts. dps: use this number for weapon damage (see rangedWorth).
+local function pointWorth(role, key, dps)
+    if dps and key:upper():find("DAMAGE_PER_SECOND", 1, true) then return dps end
+    return worth(role, key)
+end
+
+local function score(role, stats, dps)
     local total = 0
     for key, amount in pairs(stats or {}) do
-        if not (noDamage and key:upper():find("DAMAGE_PER_SECOND", 1, true)) then
-            total = total + amount * worth(role, key)
-        end
+        total = total + amount * pointWorth(role, key, dps)
     end
     return total
 end
@@ -398,11 +443,55 @@ wornGear = function()
     return worn
 end
 
+-- Weapon kind (item subclass) -> the weapon skill spell that lets you use it. Any weapon you have
+-- learned can be listed, not only the kind you hold now; kinds you have not learned are left out.
+local WEAPON_SKILL = { [0] = 196, [1] = 197, [2] = 264, [3] = 266, [4] = 198, [5] = 199, [6] = 200,
+    [7] = 201, [8] = 202, [10] = 227, [13] = 15590, [15] = 1180, [16] = 2567, [18] = 5011, [19] = 5009 }
+local SHIELD_SKILL, DUAL_WIELD = 9116, 674
+local function knows(spell)
+    local ask = IsPlayerSpell or IsSpellKnown
+    if type(ask) ~= "function" then return nil end
+    local ok, yes = pcall(ask, spell)
+    if not ok or (issecretvalue and issecretvalue(yes)) then return nil end
+    return yes == true
+end
+local function kindOf(item)
+    local lookup = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local _, _, _, _, _, kind, sub = read(lookup, item)
+    return kind, sub
+end
+-- The weapon kinds you know, or nil when the game cannot tell us. If a weapon you hold reads as
+-- "not learned", the check is broken on this client and nothing is filtered.
+local function learnedWeapons(worn)
+    local list, any = {}, false
+    for sub, spell in pairs(WEAPON_SKILL) do
+        if knows(spell) then list[sub], any = true, true end
+    end
+    if not any then return nil end
+    for _, slot in ipairs({ 16, 17, 18 }) do
+        local has = worn[slot]
+        if has and has.link then
+            local kind, sub = kindOf(has.link)
+            if kind == 2 and WEAPON_SKILL[sub] and not list[sub] then return nil end
+        end
+    end
+    list.shield = knows(SHIELD_SKILL) ~= false
+    if worn[17] and worn[17].where == "INVTYPE_SHIELD" then list.shield = true end
+    return list
+end
+local function notLearned(learned, kind, sub)
+    if not learned then return false end
+    if kind == 2 and WEAPON_SKILL[sub] then return not learned[sub] end
+    if kind == 4 and sub == 6 then return not learned.shield end
+    return false
+end
+
 -- May this kind of item go in your hands at all, with what you wield now and your role?
 local function handsFit(where, role, worn)
     local main, off = worn[16], worn[17]
     if where == "INVTYPE_2HWEAPON" then return role ~= "tank" end
     if where == "INVTYPE_WEAPONOFFHAND" then
+        if knows(DUAL_WIELD) and not (main and main.where == "INVTYPE_2HWEAPON") then return true end
         return off ~= nil and (off.where == "INVTYPE_WEAPON" or off.where == "INVTYPE_WEAPONOFFHAND")
     end
     if where == "INVTYPE_SHIELD" or where == "INVTYPE_HOLDABLE" then
@@ -413,12 +502,11 @@ local function handsFit(where, role, worn)
 end
 
 -- "+311 Armor": the one change that counts most for your role.
-local function biggestGain(role, stats, old, noDamage)
+local function biggestGain(role, stats, old, dps)
     local best, text = 0, ""
     for key, amount in pairs(stats) do
         local more = amount - (old[key] or 0)
-        local value = more * worth(role, key)
-        if noDamage and key:upper():find("DAMAGE_PER_SECOND", 1, true) then value = 0 end
+        local value = more * pointWorth(role, key, dps)
         if value > best then
             local label = statName(key)
             -- the column is narrow: a long plain-letter name is cut short (the hover has the full name)
@@ -450,7 +538,8 @@ function Gear.Upgrades()
     local role = Gear.Role()
     local worn, top, level = wornGear(), Gear.MaxPrice(), read(UnitLevel, "player") or 60
     local _, class = read(UnitClass, "player")
-    local stick = class ~= "HUNTER"   -- a bow or gun counts for its stats only
+    local ranged = rangedWorth(role, class)   -- wand damage counts; a warrior's bow or gun is a stat stick
+    local learned = learnedWeapons(worn)
     local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     local found, byName, loading = {}, {}, 0
     local unread, unreadList = {}, {}
@@ -462,23 +551,26 @@ function Gear.Upgrades()
                 local name, _, _, _, needs = read(info, key)
                 local stats = type(name) == "string" and statsOf(key)
                 if stats then
-                    known = { name = name, where = where, needs = needs, stats = stats }
+                    local kind, sub = kindOf(key)
+                    known = { name = name, where = where, needs = needs, stats = stats, kind = kind, sub = sub,
+                        light = tooLight(class, level, where, key) }
                     seen[key] = known
                 else
                     loading = loading + 1
                 end
             end
         end
-        if known and type(price) == "number" and (top == 0 or price <= top) and handsFit(known.where, role, worn)
+        if known and not known.light and not notLearned(learned, known.kind, known.sub) and type(price) == "number" and (top == 0 or price <= top)
+            and handsFit(known.where, role, worn)
             and (type(known.needs) ~= "number" or known.needs <= level) then
             local where, name, stats = known.where, known.name, known.stats
-            local noDamage = stick and RANGED[where] or false
+            local dps = RANGED[where] and ranged or nil
             -- compare with the weaker of the slots it can go in (two rings, two trinkets)
             local slot, old, oldScore, skip
             for _, candidate in ipairs(SLOTS[where]) do
                 local has = worn[candidate]
                 if has and has.unknown then skip = candidate end
-                local value = has and score(role, has.stats, noDamage) or 0
+                local value = has and score(role, has.stats, dps) or 0
                 if not oldScore or value < oldScore then slot, old, oldScore = candidate, has, value end
             end
             -- a two-hander replaces both hands
@@ -486,12 +578,12 @@ function Gear.Upgrades()
                 if worn[17].unknown then skip = 17 end
                 oldScore = oldScore + score(role, worn[17].stats)
             end
-            local mine = score(role, stats, noDamage)
+            local mine = score(role, stats, dps)
             if skip then
                 local group = SLOT_NAME[skip]
                 if not unread[group] then unread[group] = true; unreadList[#unreadList + 1] = group end
             elseif mine > oldScore and mine - oldScore >= max(1, oldScore * 0.03) then
-                local best, bestValue = biggestGain(role, stats, old and old.stats or {}, noDamage)
+                local best, bestValue = biggestGain(role, stats, old and old.stats or {}, dps)
                 local entry = { key = key, name = name, price = price, slot = slot, gain = mine - oldScore,
                     percent = oldScore > 0 and floor((mine - oldScore) / oldScore * 100 + 0.5) or nil,
                     old = old, best = best, bestValue = bestValue }
@@ -690,6 +782,8 @@ function Gear.Tooltip(owner, entry)
         GameTooltip:SetText(entry.name, 1, 1, 1)
     end
     local role = Gear.Role()
+    local _, class = read(UnitClass, "player")
+    local dps = entry.group == "Ranged" and rangedWorth(role, class) or nil
     local stats, old = statsOf(entry.link) or {}, entry.old and entry.old.stats or {}
     local keys, seen = {}, {}
     for key in pairs(stats) do keys[#keys + 1] = key; seen[key] = true end
@@ -703,7 +797,7 @@ function Gear.Tooltip(owner, entry)
         local more = (stats[key] or 0) - (old[key] or 0)
         if more ~= 0 then
             local label = statName(key)
-            local counts = worth(role, key) > 0
+            local counts = pointWorth(role, key, dps) > 0
             local good = more > 0
             GameTooltip:AddLine(((more % 1 == 0) and "%+d %s" or "%+.1f %s"):format(more, label),
                 counts and (good and 0.25 or 1) or 0.6, counts and (good and 0.88 or 0.3) or 0.6, counts and 0.25 or 0.6)
@@ -724,15 +818,20 @@ function Gear.DebugLines()
         Gear.MaxPrice(), known, retries) }
     local worn = wornGear()
     local _, class = read(UnitClass, "player")
-    local stick = class ~= "HUNTER"
+    local ranged = rangedWorth(role, class)
+    local learned, kinds = learnedWeapons(worn), {}
+    for sub in pairs(learned or {}) do if type(sub) == "number" then kinds[#kinds + 1] = sub end end
+    table.sort(kinds)
+    lines[#lines + 1] = ("Gear weapons learned: %s shield=%s dual=%s"):format(learned and table.concat(kinds, ",")
+        or "unknown (not filtered)", tostring(learned and learned.shield), tostring(knows(DUAL_WIELD)))
     for slot = 1, 18 do
-        local has = worn[slot]
+        local has = SLOT_NAME[slot] and worn[slot]   -- a shirt is not gear: left out
         if has then
             local stats = 0
             for _ in pairs(has.stats) do stats = stats + 1 end
             lines[#lines + 1] = ("Gear worn %d %s: %s | link=%s stats=%d score=%.1f%s"):format(slot,
-                SLOT_NAME[slot] or "?", has.name, has.link and "yes" or "NO", stats,
-                score(role, has.stats, slot == 18 and stick), has.unknown and " UNREAD" or "")
+                SLOT_NAME[slot], has.name, has.link and "yes" or "NO", stats,
+                score(role, has.stats, slot == 18 and ranged or nil), has.unknown and " UNREAD" or "")
         elseif SLOT_NAME[slot] then
             lines[#lines + 1] = ("Gear worn %d %s: empty"):format(slot, SLOT_NAME[slot])
         end
