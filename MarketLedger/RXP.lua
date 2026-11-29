@@ -14,6 +14,10 @@
     .bankwithdraw
     .equip, .bronzetube      one
   A .collect step you already passed still counts while its quest is waiting to be handed in.
+
+  Your quest log counts too, with or without RXP: an item a quest you have asks for ("Bear Meat: 2/3")
+  is kept, up to the amount the quest needs, until you hand it in. RXP reads only the guide running now,
+  so a quest from an earlier guide (bought in Thelsamar, then the guide moved on to Westfall) was missed.
   Guide lines for the same item and quest are one need (the biggest); different quests add up.
 
   Nothing here runs in combat (the last answer is used), every read is checked, and with RXP
@@ -161,6 +165,97 @@ local function read()
     return out, plain(guide.name, "string") or plain(guide.displayName, "string")
 end
 
+-- ---------- your quest log ----------
+
+-- "Bear Meat: 2/3" (older clients) or "2/3 Bear Meat" (newer) -> "Bear Meat", 3
+local function objective(text)
+    text = plain(text, "string")
+    if not text then return end
+    local name, need = text:match("^(.-):%s*%d+%s*/%s*(%d+)")
+    if not name then need, name = text:match("^%d+%s*/%s*(%d+)%s+(.-)%s*$") end
+    name = name and name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name and name ~= "" then return name, number(tonumber(need)) end
+end
+
+-- [item name] = how many the quests in your log ask for
+local function logItems()
+    local byName = {}
+    local function add(text, kind, required)
+        if kind ~= "item" then return end
+        local name, need = objective(text)
+        need = number(required) or need
+        if name and need then byName[name] = (byName[name] or 0) + need end
+    end
+    local log = C_QuestLog
+    local entries = (log and log.GetNumQuestLogEntries) or _G.GetNumQuestLogEntries
+    if type(entries) ~= "function" then return byName end
+    local ok, count = pcall(entries)
+    count = ok and number(count) or 0
+    for i = 1, math.min(count, 200) do
+        local questID, header
+        if log and type(log.GetInfo) == "function" then
+            local fine, info = pcall(log.GetInfo, i)
+            info = fine and plain(info, "table")
+            if info then questID, header = number(info.questID), info.isHeader == true end
+        elseif type(_G.GetQuestLogTitle) == "function" then
+            local fine, _, _, _, isHeader, _, _, _, id = pcall(_G.GetQuestLogTitle, i)
+            if fine then questID, header = number(id), isHeader == true or isHeader == 1 end
+        end
+        if not header then
+            local objectives
+            if questID and log and type(log.GetQuestObjectives) == "function" then
+                local fine, list = pcall(log.GetQuestObjectives, questID)
+                objectives = fine and plain(list, "table")
+            end
+            if objectives then
+                for _, o in ipairs(objectives) do
+                    if type(o) == "table" then add(o.text, o.type, o.numRequired) end
+                end
+            elseif type(_G.GetNumQuestLeaderBoards) == "function" and type(_G.GetQuestLogLeaderBoard) == "function" then
+                local fine, n = pcall(_G.GetNumQuestLeaderBoards, i)
+                for j = 1, (fine and number(n) or 0) do
+                    local got, text, kind = pcall(_G.GetQuestLogLeaderBoard, j, i)
+                    if got then add(text, kind) end
+                end
+            end
+        end
+    end
+    return byName
+end
+
+-- The bag items those names are: [item ID] = amount.
+local function logNeeds()
+    local byName = logItems()
+    if not next(byName) then return {} end
+    local out = {}
+    local bags = C_Container
+    local slots = bags and bags.GetContainerNumSlots
+    local info = bags and bags.GetContainerItemInfo
+    if type(slots) ~= "function" or type(info) ~= "function" then return out end
+    for bag = 0, (number(_G.NUM_BAG_SLOTS) or 4) + 1 do
+        local ok, n = pcall(slots, bag)
+        for slot = 1, (ok and number(n) or 0) do
+            local fine, item = pcall(info, bag, slot)
+            item = fine and plain(item, "table")
+            local id = item and number(item.itemID)
+            local link = item and plain(item.hyperlink, "string")
+            local name = link and link:match("%[(.-)%]")
+            if id and name and byName[name] then out[id] = byName[name] end
+        end
+    end
+    return out
+end
+
+local function readAll()
+    local list, name = read()
+    local ok, fromLog = pcall(logNeeds)
+    for id, amount in pairs(ok and type(fromLog) == "table" and fromLog or {}) do
+        -- the guide and the log often name the same quest: the bigger number, never both added
+        if amount > (list[id] or 0) then list[id] = amount end
+    end
+    return list, name
+end
+
 local function sign(list)
     local parts = {}
     for id, amount in pairs(list) do parts[#parts + 1] = id .. "=" .. tostring(amount) end
@@ -178,7 +273,7 @@ function Quest.Refresh(force)
         if age < (dirty and FAST or SLOW) then return false end
     end
     dirty, builtAt = false, time
-    local ok, list, name = pcall(read)
+    local ok, list, name = pcall(readAll)
     if not ok or type(list) ~= "table" then list, name = {}, nil end
     local now = sign(list)
     local changed = now ~= signature
@@ -225,7 +320,7 @@ end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "QUEST_ACCEPTED", "QUEST_REMOVED",
-    "QUEST_TURNED_IN", "PLAYER_REGEN_ENABLED" }) do
+    "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "PLAYER_REGEN_ENABLED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event)

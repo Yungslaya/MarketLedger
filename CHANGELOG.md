@@ -2,6 +2,13 @@
 
 Every released version, newest first.
 
+## 1.7.4 (2026-11-28)
+
+- **Quest log items kept.** Items a quest in your quest log still needs are kept, from any guide or with no guide at all. Before, only the RestedXP guide you were on counted, so items for a quest from an earlier guide could be sold.
+- **No double counting.** When your guide and your quest log ask for the same item, the bigger amount is kept.
+
+Type `/reload` after updating.
+
 ## 1.7.3 (2026-11-28)
 
 - **Gear scan stops looping.** After a full scan, the game kept saying the list was ready, and the Gear tab read it again and again. Now it reads it once. Your worn gear no longer shows blank in the debug lines.
