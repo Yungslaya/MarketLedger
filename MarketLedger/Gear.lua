@@ -18,7 +18,7 @@ local Gear = {}
 ML.Gear = Gear
 
 local floor, max, min = math.floor, math.max, math.min
-local now = time or os.time
+local function now() return (time or os.time)() end
 local COOLDOWN = 15 * 60      -- the game's own limit on full scans
 local BATCH = 800             -- listings read per frame
 local BELOW = 12              -- gear needing a level this far under yours is never an upgrade
@@ -231,6 +231,7 @@ end
 local wornGear   -- defined in part 4; the scan calls it first to remember your own gear
 
 local state, token, progress = "idle", 0, 0
+local lastRead = 0   -- when a full list was last read (start and end)
 function Gear.State() return state, progress end
 
 function Gear.CooldownLeft()
@@ -260,6 +261,7 @@ end
 local function readList()
     local A = C_AuctionHouse
     local total = read(A.GetNumReplicateItems) or 0
+    lastRead = now()
     token = token + 1
     local mine, items, kept, pending = token, {}, 0, {}
     local me, level = read(UnitName, "player"), read(UnitLevel, "player") or 0
@@ -289,6 +291,7 @@ local function readList()
     local function finish()
         if mine ~= token then return end
         state = "idle"
+        lastRead = now()
         -- an empty list (the window closed, or nothing came) keeps the old prices
         if total > 0 and ML.db and charKey() then
             ML.db.ledgerGear = type(ML.db.ledgerGear) == "table" and ML.db.ledgerGear or {}
@@ -380,7 +383,6 @@ end
 local events = CreateFrame("Frame")
 pcall(events.RegisterEvent, events, "REPLICATE_ITEM_LIST_UPDATE")
 pcall(events.RegisterEvent, events, "AUCTION_HOUSE_CLOSED")
-local lastRead = 0
 events:SetScript("OnEvent", function(_, event)
     if not ML.db then return end
     if event == "AUCTION_HOUSE_CLOSED" then
@@ -391,8 +393,10 @@ events:SetScript("OnEvent", function(_, event)
         end
         return
     end
-    -- our scan, or another addon's full scan: read it once (the game can send this more than once)
-    if state == "reading" or (state == "idle" and now() - lastRead < 10) then return end
+    -- our scan, or another addon's full scan: read it once. The game sends this again and again while
+    -- item data loads; reading each one looped forever (seen in game: "reading" to 100%, then again).
+    -- A new full list can only come once per 15 minutes, so anything sooner is the same list.
+    if state == "reading" or (state == "idle" and now() - lastRead < COOLDOWN) then return end
     -- another addon's scan is only read once you have used the Gear tab
     if state == "idle" and type(ML.db.ledgerGear) ~= "table" and type(ML.db.ledgerFlip) ~= "table" then return end
     if state == "idle" then ML.db.ledgerGearAsked = now() end

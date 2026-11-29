@@ -2,6 +2,13 @@
 
 Every released version, newest first.
 
+## 1.7.3 (2026-11-28)
+
+- **Gear scan stops looping.** After a full scan, the game kept saying the list was ready, and the Gear tab read it again and again. Now it reads it once. Your worn gear no longer shows blank in the debug lines.
+- **Gear weapon picks.** Upgrades now include every weapon type you have learned, not only the kind you hold. Off-hand weapons show once you know Dual Wield.
+
+Type `/reload` after updating.
+
 ## 1.7.2 (2026-11-28)
 
 - **Keeps your RestedXP quest items.** With RestedXP Guides running, items your current guide still needs for quests go on the Keep tab as "Quest (RXP)". Only the amount the quest needs is kept; the rest can still be sold.
