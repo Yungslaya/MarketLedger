@@ -640,7 +640,7 @@ local function prepareListing(row)
             ML.LearnDeposit(deposit, row.vendorEach, quantity)
         end
         trace("Deposit: " .. tostring(deposit))
-        setStatus((row.liveNote and (row.liveNote .. " ") or "") .. (capNote
+        setStatus((row.liveNote and (ML.T(row.liveNote) .. " ") or "") .. ML.T(capNote
             or (deposit and ("Deposit " .. money(deposit) .. ", back if it sells. Check, then post.")
                 or "Review quantity, price and deposit before posting.")))
         return true
@@ -888,7 +888,7 @@ local function craftMaterials(entry)
     for id, count in pairs(entry.costs) do
         lines[#lines + 1] = ("%s   %d / %d"):format(itemDetails(id) or ("Item " .. id), ML:Count(id, true), count * entry.qty)
     end
-    lines[#lines + 1] = "Suggested listing: " .. money(entry.outputPrice) .. " each"
+    lines[#lines + 1] = ML.T("Suggested listing: " .. money(entry.outputPrice) .. " each")
     panel.materials.lines:SetText(table.concat(lines, "\n\n"))
     panel.materials:SetHeight(panel.materials.lines:GetStringHeight() + 72)
     panel.materials:Show()
@@ -1795,8 +1795,8 @@ local function onRowEnter(self)
     if not entry then return end
     if entry.plan then
         GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-        GameTooltip:SetText(entry.note or entry.title, 1, 1, 1, 1, true)
-        if entry.canSkip then GameTooltip:AddLine("Right-click to mark done") end
+        ML.Tip:SetText(entry.note or entry.title, 1, 1, 1, 1, true)
+        if entry.canSkip then ML.Tip:AddLine("Right-click to mark done") end
         GameTooltip:Show()
     elseif entry.page == "Gear" then
         ML.Gear.Tooltip(self, entry)
@@ -1804,25 +1804,25 @@ local function onRowEnter(self)
         ML.Flip.Tooltip(self, entry)
     elseif entry.id and entry.page ~= "Blacklist" then
         GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-        GameTooltip:SetText(entry.name or entry.title, 1, 1, 1)
+        ML.Tip:SetText(entry.name or entry.title, 1, 1, 1)
         -- is this a good price, and does it sell?
         local trend = ML:PriceTrend(entry.signature)
         if trend then
-            GameTooltip:AddLine(("Usual price %s. Today %s (%d days scanned)."):format(
+            ML.Tip:AddLine(("Usual price %s. Today %s (%d days scanned)."):format(
                 money(trend.average), ML.TrendText(trend), trend.days), 1, 0.82, 0, true)
         end
         local data = ML:MarketData(entry.id)
         local sales = ML.SalesText(data)
-        if data and data.market then GameTooltip:AddLine("TSM sale price " .. money(data.market) .. ".", 0.6, 0.8, 1, true) end
-        if sales then GameTooltip:AddLine("TSM: " .. sales .. ".", 0.6, 0.8, 1, true) end
+        if data and data.market then ML.Tip:AddLine("TSM sale price " .. money(data.market) .. ".", 0.6, 0.8, 1, true) end
+        if sales then ML.Tip:AddLine("TSM: " .. sales .. ".", 0.6, 0.8, 1, true) end
         if entry.deposit then
-            GameTooltip:AddLine(("Deposit: about %s. You get it back if it sells."):format(money(entry.deposit)), 0.8, 0.8, 0.8, true)
+            ML.Tip:AddLine(("Deposit: about %s. You get it back if it sells."):format(money(entry.deposit)), 0.8, 0.8, 0.8, true)
         end
         if entry.quest then
-            GameTooltip:AddLine(("Keep %d: needed for a quest in your guide."):format(entry.quest), 1, 0.82, 0, true)
+            ML.Tip:AddLine(("Keep %d: needed for a quest in your guide."):format(entry.quest), 1, 0.82, 0, true)
         end
         if entry.page ~= "Farm" then
-            GameTooltip:AddLine(MenuUtil and MenuUtil.CreateContextMenu and "Right-click: always keep, vendor or auction"
+            ML.Tip:AddLine(MenuUtil and MenuUtil.CreateContextMenu and "Right-click: always keep, vendor or auction"
                 or "Right-click to blacklist this item")
         end
         GameTooltip:Show()
@@ -2587,9 +2587,9 @@ local function build()
     local function reserveTip(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Guide mats")
-        GameTooltip:AddLine("Save: keeps what your next profession guide step needs, like Linen Cloth for bandages.", 1, 1, 1, true)
-        GameTooltip:AddLine("Sell: sells those too. One of each profession tool is still kept.", 1, 1, 1, true)
+        ML.Tip:AddLine("Guide mats")
+        ML.Tip:AddLine("Save: keeps what your next profession guide step needs, like Linen Cloth for bandages.", 1, 1, 1, true)
+        ML.Tip:AddLine("Sell: sells those too. One of each profession tool is still kept.", 1, 1, 1, true)
         GameTooltip:Show()
     end
     local reserveButton = ML.UIButton(panel, reserveText(), 124, 24, function(self)
@@ -2614,9 +2614,9 @@ local function build()
     local function cutTip(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Prepare price")
-        GameTooltip:AddLine("Click to change how far under the lowest other listing Prepare lists.", 1, 1, 1, true)
-        GameTooltip:AddLine("Smallest: 1 copper under for trade goods, 1 silver under for other items.", 0.8, 0.8, 0.8, true)
+        ML.Tip:AddLine("Prepare price")
+        ML.Tip:AddLine("Click to change how far under the lowest other listing Prepare lists.", 1, 1, 1, true)
+        ML.Tip:AddLine("Smallest: 1 copper under for trade goods, 1 silver under for other items.", 0.8, 0.8, 0.8, true)
         GameTooltip:Show()
     end
     local cut = ML.UIButton(panel, UNDERCUT_TEXT[undercutMode()], 132, 28, function(self)
@@ -2637,10 +2637,10 @@ local function build()
     local function borrowTip(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Prices from other addons")
-        GameTooltip:AddLine("When your scan has no price for an item, TradeSkillMaster or Auctionator can fill it in. The row says which one.", 1, 1, 1, true)
-        GameTooltip:AddLine("Your own scan price is never replaced. Market Ledger works without either addon.", 0.8, 0.8, 0.8, true)
-        GameTooltip:AddLine("Now: " .. BORROW_TEXT[borrowMode()], 1, 0.82, 0, true)
+        ML.Tip:AddLine("Prices from other addons")
+        ML.Tip:AddLine("When your scan has no price for an item, TradeSkillMaster or Auctionator can fill it in. The row says which one.", 1, 1, 1, true)
+        ML.Tip:AddLine("Your own scan price is never replaced. Market Ledger works without either addon.", 0.8, 0.8, 0.8, true)
+        ML.Tip:AddLine("Now: " .. BORROW_TEXT[borrowMode()], 1, 0.82, 0, true)
         GameTooltip:Show()
     end
     panel.borrow = ML.UIButton(panel, BORROW_BUTTON[borrowMode()], 176, 24, function(self)
@@ -2718,7 +2718,7 @@ local function build()
         hit:SetScript("OnEnter", function(self)
             if page ~= "Gear" or not GameTooltip then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText("Click to sort by this. Click again to flip the order.", 1, 1, 1, 1, true)
+            ML.Tip:SetText("Click to sort by this. Click again to flip the order.", 1, 1, 1, 1, true)
             GameTooltip:Show()
         end)
         hit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -2907,7 +2907,7 @@ local function tooltipPrice(tooltip, data)
     if type(id) ~= "number" or (issecretvalue and issecretvalue(id)) then return end
     local copper, seenAt = ML:PriceForItem(id)
     if not copper then return end
-    tooltip:AddDoubleLine("Market Ledger", money(copper) .. " each, " .. ago(seenAt), 1, 0.82, 0, 1, 1, 1)
+    tooltip:AddDoubleLine("Market Ledger", ML.T(money(copper) .. " each, " .. ago(seenAt)), 1, 0.82, 0, 1, 1, 1)
     return true
 end
 ML.TooltipPrice = tooltipPrice

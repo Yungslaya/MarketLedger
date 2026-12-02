@@ -264,8 +264,8 @@ function Flip.Announce(kept)
     local parts = {}
     if fast > 0 then parts[#parts + 1] = fast .. (fast == 1 and " fast flip" or " fast flips") end
     if slow > 0 then parts[#parts + 1] = slow .. (slow == 1 and " slow flip" or " slow flips") end
-    DEFAULT_CHAT_FRAME:AddMessage(("|cffd9b56bMarket Ledger:|r found %s. Open the Flip tab now%s"):format(
-        table.concat(parts, " and "), fast > 0 and ": fast ones sell out in minutes." or "."))
+    DEFAULT_CHAT_FRAME:AddMessage(ML.T(("|cffd9b56bMarket Ledger:|r found %s. Open the Flip tab now%s"):format(
+        table.concat(parts, " and "), fast > 0 and ": fast ones sell out in minutes." or ".")))
 end
 
 -- A flip from TradeSkillMaster's saved lowest price (age unknown), or nil. Nothing is known about the
@@ -460,7 +460,7 @@ local function readSale(index)
     local profit = got - cost
     local line = ("|cffd9b56bMarket Ledger:|r flip sold: %d %s for %s, paid %s. %s"):format(units, name, money(got),
         money(cost), profit >= 0 and ("|cff40e040Profit " .. money(profit) .. "|r") or ("|cffff5050Loss " .. money(-profit) .. "|r"))
-    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(line) end
+    if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(ML.T(line)) end
     changed()
 end
 if hooksecurefunc then
@@ -786,28 +786,28 @@ function Flip.Tooltip(owner, entry)
     local flip = entry.flip
     if not (flip and GameTooltip) then return end
     GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
-    GameTooltip:SetText(flip.name, 1, 1, 1)
+    ML.Tip:SetText(flip.name, 1, 1, 1)
     if flip.resell then
-        GameTooltip:AddLine(("Buy %d for %s in all, resell at %s each."):format(flip.qty, money(flip.cost), money(flip.resell)), 1, 0.82, 0, true)
-        GameTooltip:AddLine(("Profit after the 5%% cut: about %s."):format(money(flip.profit)), 0.25, 0.88, 0.25, true)
-        GameTooltip:AddLine(("TSM: usually sells for %s, sells %d%% of the time, about %s a day."):format(
+        ML.Tip:AddLine(("Buy %d for %s in all, resell at %s each."):format(flip.qty, money(flip.cost), money(flip.resell)), 1, 0.82, 0, true)
+        ML.Tip:AddLine(("Profit after the 5%% cut: about %s."):format(money(flip.profit)), 0.25, 0.88, 0.25, true)
+        ML.Tip:AddLine(("TSM: usually sells for %s, sells %d%% of the time, about %s a day."):format(
             money(flip.market), floor(flip.rate * 100 + 0.5), flip.perDay >= 10 and tostring(floor(flip.perDay + 0.5))
             or ("%.1f"):format(flip.perDay)), 0.6, 0.8, 1, true)
         if flip.deposit and flip.deposit > 0 then
-            GameTooltip:AddLine(("Deposit when you list: about %s, lost if it does not sell."):format(money(flip.deposit)), 0.8, 0.8, 0.8, true)
+            ML.Tip:AddLine(("Deposit when you list: about %s, lost if it does not sell."):format(money(flip.deposit)), 0.8, 0.8, 0.8, true)
         end
         if flip.slow then
-            GameTooltip:AddLine("Slow flip: it sells now and then, not every hour. List it and be patient; it may take a few days.", 1, 0.5, 0.3, true)
+            ML.Tip:AddLine("Slow flip: it sells now and then, not every hour. List it and be patient; it may take a few days.", 1, 0.5, 0.3, true)
         end
         if flip.tsm then
-            GameTooltip:AddLine("Buy price from TSM's saved lowest price. Its age is unknown.", 1, 0.5, 0.3, true)
+            ML.Tip:AddLine("Buy price from TSM's saved lowest price. Its age is unknown.", 1, 0.5, 0.3, true)
         elseif flip.alone then
-            GameTooltip:AddLine("Nothing else is listed: the resell price is TSM's usual price.", 1, 0.5, 0.3, true)
+            ML.Tip:AddLine("Nothing else is listed: the resell price is TSM's usual price.", 1, 0.5, 0.3, true)
         end
     else
-        GameTooltip:AddLine(("Pay at most %s each."):format(money(flip.maxUnit)), 1, 0.82, 0, true)
+        ML.Tip:AddLine(("Pay at most %s each."):format(money(flip.maxUnit)), 1, 0.82, 0, true)
     end
-    GameTooltip:AddLine("Check looks again right before you buy. A higher price, or a buy that would no longer make a profit, is refused.", 0.8, 0.8, 0.8, true)
+    ML.Tip:AddLine("Check looks again right before you buy. A higher price, or a buy that would no longer make a profit, is refused.", 0.8, 0.8, 0.8, true)
     GameTooltip:Show()
 end
 

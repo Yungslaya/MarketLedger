@@ -2,6 +2,13 @@
 
 Every released version, newest first.
 
+## 1.7.5 (2026-12-02)
+
+- **Gear scan progress.** A full Gear scan now shows how far along it is (10%, 20%...) instead of sitting at 0%.
+- **More of it translated.** The Gear, Flip and Plan tabs, tooltips and chat messages now show in German, French, Spanish, Russian and Chinese too.
+
+Type `/reload` after updating.
+
 ## 1.7.4 (2026-11-28)
 
 - **Quest log items kept.** Items a quest in your quest log still needs are kept, from any guide or with no guide at all. Before, only the RestedXP guide you were on counted, so items for a quest from an earlier guide could be sold.

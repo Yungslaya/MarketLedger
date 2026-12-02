@@ -85,6 +85,7 @@ Four free addons with one shared look. Use one, or all four.
 
 ## What's new
 
+- **1.7.5:** A full Gear scan shows its progress, and the Gear, Flip and Plan tabs, tooltips and chat are translated into German, French, Spanish, Russian and Chinese. /reload after updating.
 - **1.7.4:** Items any quest in your quest log still needs are kept, not only items from the RestedXP guide you are on. /reload after updating.
 - **1.7.3:** The Gear scan reads the Auction House list once instead of looping, and weapon upgrades include every weapon type you have learned. /reload after updating.
 - **1.7.2:** Keeps the items your RestedXP guide still needs for quests, so they are never sold, auctioned or suggested for sale by AI help. Fully restart WoW after updating.

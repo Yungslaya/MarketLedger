@@ -33,7 +33,8 @@ function ML:UseLocale(code)
 end
 
 ML.tCache = {}
-local function translate(text)
+local translate
+function translate(text)
     local hit = lines[text]
     if hit then return hit end
     local lead, core, tail = text:match("^(%s*)(.-)([%s:]*)$")
@@ -41,9 +42,20 @@ local function translate(text)
     -- "Auction ×5", "Vendor ×2"
     local word, count = text:match("^(.-) ×(%d+)$")
     if word and lines[word] then return lines[word] .. " ×" .. count end
+    -- a pattern's parts are translated too, so "Judged for: Tank" or "Done, 3 hours ago" come out whole
     for i = 1, #patterns do
         local rule = patterns[i]
-        if text:find(rule[1]) then return (text:gsub(rule[1], rule[2])) end
+        if text:find(rule[1]) then
+            return (text:gsub(rule[1], function(...)
+                local parts = { ... }
+                return (rule[2]:gsub("%%([%d%%])", function(n)
+                    if n == "%" then return "%" end
+                    local part = parts[tonumber(n)]
+                    if type(part) ~= "string" then return tostring(part or "") end
+                    return part ~= "" and part ~= text and translate(part) or part
+                end))
+            end))
+        end
     end
     return nil
 end
@@ -89,6 +101,21 @@ if baseButton then
         if set then button.SetText = function(self, text) return set(self, ML.T(text)) end end
         return button
     end
+end
+
+-- Tooltip lines: ML.Tip:AddLine(...) is GameTooltip:AddLine(...) with the text translated.
+ML.Tip = {}
+for _, method in ipairs({ "AddLine", "SetText" }) do
+    ML.Tip[method] = function(_, text, ...)
+        local tip = GameTooltip
+        if tip and tip[method] then return tip[method](tip, ML.T(text), ...) end
+    end
+end
+
+-- Chat lines from ML:Print are translated too.
+local basePrint = ML.Print
+if basePrint then
+    function ML:Print(message) return basePrint(self, ML.T(message)) end
 end
 
 -- Without ProfessionPal: languages the Latin fonts cannot draw use the game's own font.

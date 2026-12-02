@@ -268,7 +268,10 @@ local function readList()
     local wearable = {}   -- item ID -> true/false, so each kind of item is judged once
     state, progress = "reading", 0
     if ML.Flip then ML.Flip.Begin() end   -- the same list also gives the Flip tab its prices
-    changed()
+    -- A big list reads in a couple of seconds. Say so on the status line, in 10% steps, so the
+    -- reading can be seen (it used to show "Reading 0%" and then jump straight to done).
+    local shown = 0
+    changed("Reading the full Auction House list... 0%")
 
     local function isGear(id)
         if wearable[id] == nil then
@@ -333,6 +336,10 @@ local function readList()
             end
         end
         progress = total > 0 and floor((last + 1) / total * 100) or 100
+        if last + 1 < total and progress >= shown + 10 then
+            shown = progress - progress % 10
+            changed(("Reading the full Auction House list... %d%%"):format(shown))
+        end
         if last + 1 < total then
             after(0, function() part(last + 1) end)
         elseif #pending > 0 then
@@ -783,7 +790,7 @@ function Gear.Tooltip(owner, entry)
     if entry.gear ~= "item" or not GameTooltip then return end
     GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
     if not pcall(GameTooltip.SetHyperlink, GameTooltip, entry.link) then
-        GameTooltip:SetText(entry.name, 1, 1, 1)
+        ML.Tip:SetText(entry.name, 1, 1, 1)
     end
     local role = Gear.Role()
     local _, class = read(UnitClass, "player")
@@ -795,19 +802,19 @@ function Gear.Tooltip(owner, entry)
         if not seen[key] then keys[#keys + 1] = key end
     end
     table.sort(keys)
-    GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(entry.old and ("Against your " .. entry.old.name .. ":") or "That slot is empty now.", 1, 0.82, 0, true)
+    ML.Tip:AddLine(" ")
+    ML.Tip:AddLine(entry.old and ("Against your " .. entry.old.name .. ":") or "That slot is empty now.", 1, 0.82, 0, true)
     for _, key in ipairs(keys) do
         local more = (stats[key] or 0) - (old[key] or 0)
         if more ~= 0 then
             local label = statName(key)
             local counts = pointWorth(role, key, dps) > 0
             local good = more > 0
-            GameTooltip:AddLine(((more % 1 == 0) and "%+d %s" or "%+.1f %s"):format(more, label),
+            ML.Tip:AddLine(((more % 1 == 0) and "%+d %s" or "%+.1f %s"):format(more, label),
                 counts and (good and 0.25 or 1) or 0.6, counts and (good and 0.88 or 0.3) or 0.6, counts and 0.25 or 0.6)
         end
     end
-    GameTooltip:AddLine("Grey lines do not count for " .. ROLE_NAME[role] .. ".", 0.6, 0.6, 0.6, true)
+    ML.Tip:AddLine("Grey lines do not count for " .. ROLE_NAME[role] .. ".", 0.6, 0.6, 0.6, true)
     GameTooltip:Show()
 end
 
