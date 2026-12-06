@@ -2894,6 +2894,11 @@ SlashCmdList.MARKETLEDGER = function(msg)
         ML:Print("Prices on item tooltips: " .. (ML.db.ledgerTooltip and "on." or "off."))
         return
     end
+    if word == "profit" and ML.db then
+        ML.db.ledgerProfitTip = ML.db.ledgerProfitTip == false
+        ML:Print("Your sales on item tooltips: " .. (ML.db.ledgerProfitTip and "on." or "off."))
+        return
+    end
     ML:Toggle()
 end
 
@@ -2911,9 +2916,31 @@ local function tooltipPrice(tooltip, data)
     return true
 end
 ML.TooltipPrice = tooltipPrice
+
+-- Your own sales of the item (from your Auction House mail) and, only when Market Ledger knows what you
+-- paid, your profit each after the cut. Turn it off with /ledger profit.
+function ML.TooltipDeals(tooltip, data)
+    if not ML.db or ML.db.ledgerProfitTip == false or ML:InCombat() or not ML.Flip then return end
+    if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
+    local id = type(data) == "table" and data.id
+    if type(id) ~= "number" or (issecretvalue and issecretvalue(id)) then return end
+    local name = C_Item and C_Item.GetItemNameByID and read(C_Item.GetItemNameByID, id)
+    if type(name) ~= "string" then name = read(C_Item and C_Item.GetItemInfo or GetItemInfo, id) end
+    if type(name) ~= "string" or name == "" then return end
+    local sold, avg, profit = ML.Flip.Deal(name, id)
+    if not sold then return end
+    tooltip:AddLine(ML.T(("|cffffd100Market Ledger:|r You sold %d, avg %s each"):format(sold, money(avg))), 1, 1, 1)
+    if profit then
+        local gain = profit >= 0
+        tooltip:AddLine(ML.T(("Profit after AH cut: %s%s each"):format(gain and "+" or "-", money(math.abs(profit)))),
+            gain and 0.25 or 1, gain and 0.88 or 0.31, gain and 0.25 or 0.31)
+    end
+    return true
+end
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType
     and Enum.TooltipDataType.Item then
     pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Item, function(tooltip, data)
         pcall(tooltipPrice, tooltip, data)
+        pcall(ML.TooltipDeals, tooltip, data)
     end)
 end

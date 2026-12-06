@@ -2,6 +2,12 @@
 
 Every released version, newest first.
 
+## 1.8.0 (2026-12-05)
+
+- **Your profit on item tooltips.** Point at an item you have sold on the Auction House to see how many you sold and your average price. If you bought it on the Auction House, it also shows your profit each after the Auction House cut. Counts sales and buys from the mail you take from now on. Type `/ledger profit` to turn it off or on.
+
+Type `/reload` after updating.
+
 ## 1.7.5 (2026-12-02)
 
 - **Gear scan progress.** A full Gear scan now shows how far along it is (10%, 20%...) instead of sitting at 0%.

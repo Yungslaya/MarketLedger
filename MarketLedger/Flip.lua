@@ -439,6 +439,50 @@ function Flip.Record()
     return t
 end
 
+-- ---------- every Auction House sale and buy, for the item tooltip ----------
+-- Each "Auction successful" and "Auction won" mail you take is written down for this character, by
+-- item name (the mail only names the item): ML.db.ledgerDeals[char][name] = { sold, gross, net, bought, spent }.
+-- gross = what buyers paid, net = what you got after the Auction House cut, spent = what you paid.
+local function deals(create)
+    local key = charKey()
+    if not (ML.db and key) then return end
+    if create then
+        ML.db.ledgerDeals = type(ML.db.ledgerDeals) == "table" and ML.db.ledgerDeals or {}
+        ML.db.ledgerDeals[key] = type(ML.db.ledgerDeals[key]) == "table" and ML.db.ledgerDeals[key] or {}
+    end
+    local all = ML.db.ledgerDeals
+    return type(all) == "table" and type(all[key]) == "table" and all[key] or nil
+end
+
+local function addDeal(kind, name, count, bid, cut)
+    local all = deals(true)
+    if not all or bid < 0 then return end
+    local entry = all[name] or { sold = 0, gross = 0, net = 0, bought = 0, spent = 0 }
+    all[name] = entry
+    if kind == "seller" then
+        entry.sold, entry.gross, entry.net = entry.sold + count, entry.gross + bid, entry.net + bid - cut
+    else
+        entry.bought, entry.spent = entry.bought + count, entry.spent + bid
+    end
+end
+
+-- What you know about an item you have sold: count, average sale price each, and profit each after the
+-- cut when what you paid is known (Auction House buys, or flips bought with Market Ledger). nil = never sold.
+function Flip.Deal(name, id)
+    local entry = type(name) == "string" and (deals() or {})[name]
+    if type(entry) ~= "table" or (entry.sold or 0) <= 0 then return end
+    local avg = floor(entry.gross / entry.sold + 0.5)
+    local paid
+    if (entry.bought or 0) > 0 then
+        paid = entry.spent / entry.bought
+    else
+        local flip = id and (book() or {})[id]
+        if type(flip) == "table" and (flip.bought or 0) > 0 then paid = flip.spent / flip.bought end
+    end
+    local profit = paid and floor(entry.net / entry.sold - paid + 0.5)
+    return entry.sold, avg, profit
+end
+
 -- ---------- reading auction sales from the mailbox ----------
 -- "Auction successful" mails are read when you take their money (by hand, Open All, or a mail addon).
 local lastMail = {}
@@ -447,13 +491,15 @@ local function readSale(index)
     -- type, item, buyer, bid, buyout, deposit, cut, money delay, eta hour, eta minute, count
     -- (count is the 11th value; reading the 10th made every sale look like 1 item)
     local kind, name, _, bid, _, _, cut, _, _, _, count = read(GetInboxInvoiceInfo, index)
-    if kind ~= "seller" or type(name) ~= "string" or type(bid) ~= "number" then return end
+    if (kind ~= "seller" and kind ~= "buyer") or type(name) ~= "string" or type(bid) ~= "number" then return end
     count = type(count) == "number" and count > 0 and count or 1
     -- the same mail can be taken twice in a moment (money, then the whole mail): count it once
     local _, _, _, subject, _, _, daysLeft = read(GetInboxHeaderInfo, index)
-    local key = table.concat({ name, bid, count, tostring(subject), floor((tonumber(daysLeft) or 0) * 1000) }, "|")
+    local key = table.concat({ kind, name, bid, count, tostring(subject), floor((tonumber(daysLeft) or 0) * 1000) }, "|")
     if lastMail[key] and now() - lastMail[key] < 60 then return end
     lastMail[key] = now()
+    addDeal(kind, name, count, bid, type(cut) == "number" and cut or 0)
+    if kind ~= "seller" then return end
     local counted, units, got, cost = addSold(name, count, bid - (type(cut) == "number" and cut or 0))
     if not counted then return end
     -- one line in chat for every flip sale, so the result is easy to see
@@ -464,7 +510,7 @@ local function readSale(index)
     changed()
 end
 if hooksecurefunc then
-    for _, fn in ipairs({ "TakeInboxMoney", "AutoLootMailItem" }) do
+    for _, fn in ipairs({ "TakeInboxMoney", "TakeInboxItem", "AutoLootMailItem" }) do
         if type(_G[fn]) == "function" then pcall(hooksecurefunc, fn, readSale) end
     end
 end
