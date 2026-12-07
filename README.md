@@ -85,6 +85,7 @@ Four free addons with one shared look. Use one, or all four.
 
 ## What's new
 
+- **1.8.1:** Flip sales of the same item at the same price all count, a buy is no longer counted twice when your bags are full, and version alerts only come from your group or guild. /reload after updating.
 - **1.8.0:** Item tooltips show how many you sold on the Auction House, your average price and your profit after the Auction House cut (`/ledger profit` turns it off). /reload after updating.
 - **1.7.5:** A full Gear scan shows its progress, and the Gear, Flip and Plan tabs, tooltips and chat are translated into German, French, Spanish, Russian and Chinese. /reload after updating.
 - **1.7.4:** Items any quest in your quest log still needs are kept, not only items from the RestedXP guide you are on. /reload after updating.

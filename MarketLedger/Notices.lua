@@ -63,7 +63,9 @@ local function inCombat() return (InCombatLockdown and InCombatLockdown()) or fa
 local function popup(key, text)
     if inCombat() then state.pending[key] = text; return end
     local id = "NOTICE_" .. PREFIX .. "_" .. key
-    StaticPopupDialogs[id] = { text = text, button1 = OKAY or "Okay", timeout = 0, whileDead = true,
+    -- StaticPopup feeds .text into SetFormattedText, so escape any literal %.
+    local safeText = type(text) == "string" and text:gsub("%%", "%%%%") or ""
+    StaticPopupDialogs[id] = { text = safeText, button1 = OKAY or "Okay", timeout = 0, whileDead = true,
         hideOnEscape = true, preferredIndex = 3 }
     if StaticPopup_Show then StaticPopup_Show(id) end
 end
@@ -74,14 +76,42 @@ end
 
 -- ---------- 1. new version check ----------
 
-local function tellNewer(version)
-    if state.told[version] then return end
+local TRUSTED_CHANNELS = { GUILD = true, PARTY = true, RAID = true, INSTANCE_CHAT = true }
+
+local function validVersion(v)
+    return type(v) == "string" and v:match("^%d+%.%d+%.%d+$") ~= nil
+end
+
+local function sameName(a, b)
+    if type(a) ~= "string" or type(b) ~= "string" then return false end
+    a, b = a:lower(), b:lower()
+    if a == b then return true end
+    return a:match("^([^%-]+)") == b:match("^([^%-]+)")
+end
+
+local function trustedWhisper(sender)
+    if type(sender) ~= "string" or sender == "" then return false end
+    local short = sender:match("^([^%-]+)")
+    if UnitInParty and (UnitInParty(sender) or (short and UnitInParty(short))) then return true end
+    if UnitInRaid and (UnitInRaid(sender) or (short and UnitInRaid(short))) then return true end
+    if IsInGuild and IsInGuild() and GetNumGuildMembers and GetGuildRosterInfo then
+        local total = GetNumGuildMembers() or 0
+        for i = 1, total do
+            local name = GetGuildRosterInfo(i)
+            if sameName(name, sender) then return true end
+        end
+    end
+    return false
+end
+
+local function tellNewer(version, save)
+    if not validVersion(version) or state.told[version] then return end
     state.told[version] = true
     local n = store()
-    n.newest = version
+    if save ~= false then n.newest = version end
     say(version .. " is out (you have " .. tostring(mine) .. "). Update it in the CurseForge app.")
-    if n.popupFor ~= version then
-        n.popupFor = version
+    if n.popupFor ~= version and (not validVersion(n.popupFor) or newer(version, n.popupFor)) then
+        if save ~= false then n.popupFor = version end
         popup("update", NAME .. " " .. version .. " is out.\n\nYou have " .. tostring(mine) ..
             ".\nUpdate it in the CurseForge app.")
     end
@@ -104,13 +134,16 @@ local function announce()
 end
 
 local function heard(prefix, message, channel, sender)
-    prefix, message, sender = plain(prefix), plain(message), plain(sender)
+    prefix, message, channel, sender = plain(prefix), plain(message), plain(channel), plain(sender)
     if prefix ~= PREFIX or type(message) ~= "string" then return end
-    local version = message:match("^V:(.+)$")
+    local version = message:match("^V:(%d+%.%d+%.%d+)$")
     if not version or not mine then return end
+    local fromGroup = TRUSTED_CHANNELS[channel] == true
+    local fromWhisper = channel == "WHISPER" and trustedWhisper(sender)
+    if not (fromGroup or fromWhisper) then return end
     if newer(version, mine) then
-        tellNewer(version)
-    elseif newer(mine, version) and type(sender) == "string" and not state.replied[sender] then
+        tellNewer(version, fromGroup)
+    elseif fromGroup and newer(mine, version) and type(sender) == "string" and not state.replied[sender] then
         -- they are behind: tell them once, privately, so they get the notice too
         state.replied[sender] = true
         send("WHISPER", sender)
@@ -133,12 +166,12 @@ end
 -- "/ledger news" opens it again. Shared ornate news window for the addon family.
 
 local NEWS = {
+    { v = "1.8.1", date = "2026-12-06", items = { { "Flip sales counted right", "Two sales of the same item at the same price now both count. A sale counts once its mail really leaves your inbox, so taking mail with full bags no longer counts a buy twice." }, { "Safer version alerts", "Only your group or guild can tell you a newer version is out, and odd messages are ignored." } }, notes = {  } },
     { v = "1.8.0", date = "2026-12-05", items = { { "Your profit on item tooltips", "Point at an item you have sold on the Auction House to see how many you sold and your average price. If you bought it on the Auction House, it also shows your profit each after the Auction House cut. Counts sales and buys from the mail you take from now on. Type |cffffffff/ledger profit|r to turn it off or on." } }, notes = {  } },
     { v = "1.7.5", date = "2026-12-02", items = { { "Gear scan progress", "A full Gear scan now shows how far along it is (10%, 20%...) instead of sitting at 0%." }, { "More of it translated", "The Gear, Flip and Plan tabs, tooltips and chat messages now show in German, French, Spanish, Russian and Chinese too." } }, notes = {  } },
     { v = "1.7.4", date = "2026-11-28", items = { { "Quest log items kept", "Items a quest in your quest log still needs are kept, from any guide or with no guide at all. Before, only the RestedXP guide you were on counted, so items for a quest from an earlier guide could be sold." }, { "No double counting", "When your guide and your quest log ask for the same item, the bigger amount is kept." } }, notes = {  } },
     { v = "1.7.3", date = "2026-11-28", items = { { "Gear scan stops looping", "After a full scan, the game kept saying the list was ready, and the Gear tab read it again and again. Now it reads it once. Your worn gear no longer shows blank in the debug lines." }, { "Gear weapon picks", "Upgrades now include every weapon type you have learned, not only the kind you hold. Off-hand weapons show once you know Dual Wield." } }, notes = {  } },
     { v = "1.7.2", date = "2026-11-28", items = { { "Keeps your RestedXP quest items", "With RestedXP Guides running, items your current guide still needs for quests go on the Keep tab as \"Quest (RXP)\". Only the amount the quest needs is kept; the rest can still be sold." }, { "Never sold by mistake", "Kept quest items are blocked from auction and vendor clicks, and saved plans skip them." }, { "AI help knows too", "Copy for AI and the Companion list them as \"Kept for quests\", so the advice never says to sell them." }, { "Works without RestedXP", "Without it, nothing changes." } }, notes = {  } },
-    { v = "1.7.1", date = "2026-11-28", items = { { "Posting finds every stack", "Two stacks of the same item could look different to the game, so a click said no stack was found. Fixed." }, { "Bad TSM prices skipped", "An item TSM says sells for over 10 times its cheapest listing is no longer shown as a flip, and is never bought." }, { "Sales counted right", "Sold mail now counts how many items sold, not 1 every time. Flip results show profit or loss in green or red." }, { "Better gear picks", "Crit and hit are no longer counted 14 times too high. Shamans start as Strength. Armor lighter than your class wears is not listed, nor weapons you have not learned. Wands count for casters, and one-school spell damage counts only for classes that use it." } }, notes = {  } },
 }                 -- { { v = "1.2.5", date = "...", items = { "..." }, notes = { "..." } }, ... } newest first
 local ICON = "Interface\\Icons\\INV_Scroll_03"
 local SLASH_KEY, SLASH = "MARKETLEDGER", "/ledger"
@@ -445,7 +478,7 @@ f:SetScript("OnEvent", function(_, event, a, b, c, d)
         if chat.RegisterAddonMessagePrefix then pcall(chat.RegisterAddonMessagePrefix, PREFIX) end
     elseif event == "PLAYER_LOGIN" then
         local n = store()
-        if n.newest and newer(n.newest, mine) then
+        if validVersion(n.newest) and newer(n.newest, mine) then
             if C_Timer then C_Timer.After(12, function() tellNewer(n.newest) end) end
         else
             n.newest = nil

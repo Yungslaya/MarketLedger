@@ -2,6 +2,13 @@
 
 Every released version, newest first.
 
+## 1.8.1 (2026-12-06)
+
+- **Flip sales counted right.** Two sales of the same item at the same price now both count. A sale counts once its mail really leaves your inbox, so taking mail with full bags no longer counts a buy twice.
+- **Safer version alerts.** Only your group or guild can tell you a newer version is out, and odd messages are ignored.
+
+Type `/reload` after updating.
+
 ## 1.8.0 (2026-12-05)
 
 - **Your profit on item tooltips.** Point at an item you have sold on the Auction House to see how many you sold and your average price. If you bought it on the Auction House, it also shows your profit each after the Auction House cut. Counts sales and buys from the mail you take from now on. Type `/ledger profit` to turn it off or on.

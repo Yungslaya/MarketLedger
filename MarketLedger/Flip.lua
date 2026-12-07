@@ -484,23 +484,15 @@ function Flip.Deal(name, id)
 end
 
 -- ---------- reading auction sales from the mailbox ----------
--- "Auction successful" mails are read when you take their money (by hand, Open All, or a mail addon).
-local lastMail = {}
-local function readSale(index)
-    if type(index) ~= "number" or not GetInboxInvoiceInfo then return end
-    -- type, item, buyer, bid, buyout, deposit, cut, money delay, eta hour, eta minute, count
-    -- (count is the 11th value; reading the 10th made every sale look like 1 item)
-    local kind, name, _, bid, _, _, cut, _, _, _, count = read(GetInboxInvoiceInfo, index)
-    if (kind ~= "seller" and kind ~= "buyer") or type(name) ~= "string" or type(bid) ~= "number" then return end
-    count = type(count) == "number" and count > 0 and count or 1
-    -- the same mail can be taken twice in a moment (money, then the whole mail): count it once
-    local _, _, _, subject, _, _, daysLeft = read(GetInboxHeaderInfo, index)
-    local key = table.concat({ kind, name, bid, count, tostring(subject), floor((tonumber(daysLeft) or 0) * 1000) }, "|")
-    if lastMail[key] and now() - lastMail[key] < 60 then return end
-    lastMail[key] = now()
-    addDeal(kind, name, count, bid, type(cut) == "number" and cut or 0)
+-- "Auction successful" and "Auction won" mails are confirmed on MAIL_INBOX_UPDATE by comparing
+-- how many matching takeable mails were in the inbox before vs after the take. That handles
+-- shifting mail indexes during Open All, identical same-price stacks, and failed full-bag loots.
+local lastMail, pendingMail = {}, {}
+
+local function recordSale(kind, name, count, bid, cut)
+    addDeal(kind, name, count, bid, cut)
     if kind ~= "seller" then return end
-    local counted, units, got, cost = addSold(name, count, bid - (type(cut) == "number" and cut or 0))
+    local counted, units, got, cost = addSold(name, count, bid - cut)
     if not counted then return end
     -- one line in chat for every flip sale, so the result is easy to see
     local profit = got - cost
@@ -509,10 +501,93 @@ local function readSale(index)
     if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(ML.T(line)) end
     changed()
 end
+
+local function mailInfo(index)
+    local kind, name, _, bid, _, _, cut, _, _, _, count = read(GetInboxInvoiceInfo, index)
+    if (kind ~= "seller" and kind ~= "buyer") or type(name) ~= "string" or type(bid) ~= "number" then return end
+    count = type(count) == "number" and count > 0 and count or 1
+    cut = type(cut) == "number" and cut or 0
+    local _, _, sender, subject, cash, _, daysLeft, itemCount = read(GetInboxHeaderInfo, index)
+    local hasHeader = GetInboxNumItems and (sender ~= nil or subject ~= nil or cash ~= nil or itemCount ~= nil)
+    local takeable
+    if hasHeader then
+        takeable = (kind == "seller" and type(cash) == "number" and cash > 0)
+            or (kind == "buyer" and type(itemCount) == "number" and itemCount > 0)
+    else
+        takeable = true
+    end
+    local sig = table.concat({ kind, tostring(sender), tostring(subject), name, bid, count, cut }, "|")
+    return kind, name, count, bid, cut, sig, takeable, subject, daysLeft
+end
+
+local function countMatching(sig)
+    local n = read(GetInboxNumItems)
+    if type(n) ~= "number" or n <= 0 then return 0 end
+    local total = 0
+    for i = 1, n do
+        local _, _, _, _, _, s, takeable = mailInfo(i)
+        if s == sig and takeable then total = total + 1 end
+    end
+    return total
+end
+
+local function confirmPendingMail()
+    if not next(pendingMail) or not GetInboxNumItems then return end
+    local t = now()
+    for sig, p in pairs(pendingMail) do
+        local afterCount = countMatching(sig)
+        local taken = p.before - afterCount
+        if taken > 0 then
+            local count = min(taken, p.clicks or 1)
+            for _ = 1, count do recordSale(p.kind, p.name, p.count, p.bid, p.cut) end
+            p.before = afterCount
+            p.clicks = (p.clicks or 1) - count
+            p.at = t
+            if afterCount <= 0 or p.clicks <= 0 then pendingMail[sig] = nil end
+        elseif t - p.at > 10 then
+            pendingMail[sig] = nil
+        end
+    end
+end
+
+local function readSale(index)
+    if type(index) ~= "number" or not GetInboxInvoiceInfo then return end
+    local kind, name, count, bid, cut, sig, takeable, subject, daysLeft = mailInfo(index)
+    if not kind or not takeable then return end
+    if GetInboxNumItems then
+        local p = pendingMail[sig]
+        if p then
+            p.clicks = (p.clicks or 1) + 1
+            p.at = now()
+        else
+            local before = countMatching(sig)
+            if before <= 0 then return end
+            pendingMail[sig] = { kind = kind, name = name, count = count, bid = bid, cut = cut, before = before, clicks = 1, at = now() }
+        end
+        return
+    end
+    -- fallback when GetInboxNumItems is unavailable
+    local key = table.concat({ kind, name, bid, count, tostring(subject), floor((tonumber(daysLeft) or 0) * 1000) }, "|")
+    if lastMail[key] and now() - lastMail[key] < 60 then return end
+    lastMail[key] = now()
+    recordSale(kind, name, count, bid, cut)
+end
 if hooksecurefunc then
     for _, fn in ipairs({ "TakeInboxMoney", "TakeInboxItem", "AutoLootMailItem" }) do
         if type(_G[fn]) == "function" then pcall(hooksecurefunc, fn, readSale) end
     end
+end
+do
+    local mf = CreateFrame("Frame")
+    pcall(mf.RegisterEvent, mf, "MAIL_INBOX_UPDATE")
+    pcall(mf.RegisterEvent, mf, "MAIL_CLOSED")
+    mf:SetScript("OnEvent", function(_, ev)
+        if ev == "MAIL_CLOSED" then
+            pendingMail = {}
+        else
+            confirmPendingMail()
+        end
+    end)
 end
 
 -- The button's words for a flip.
