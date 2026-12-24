@@ -85,6 +85,7 @@ Four free addons with one shared look. Use one, or all four.
 
 ## What's new
 
+- **1.9.0:** The Auction and Vendor tabs show one total for your bags, and every item has its icon. /reload after updating.
 - **1.8.2:** Bag scans and the sell form find prices for gear with random endings, like "of the Monkey". /reload after updating.
 - **1.8.1:** Flip sales of the same item at the same price all count, a buy is no longer counted twice when your bags are full, and version alerts only come from your group or guild. /reload after updating.
 - **1.8.0:** Item tooltips show how many you sold on the Auction House, your average price and your profit after the Auction House cut (`/ledger profit` turns it off). /reload after updating.
@@ -180,7 +181,7 @@ Spots show possible spawns, not currently available nodes. Consider demand and t
 ### Troubleshooting
 
 - Stop other auction scans before resuming a paused scan.
-- Click **Debug**, copy the report, and describe what you clicked and what happened. It contains scan/selling events, not chat history.
+- Type **/ledger debug**, copy the report, and describe what you clicked and what happened. It contains scan/selling events, not chat history.
 - Unknown prices stay unknown. Rescan rather than treating them as zero.
 - For crafting, check materials, selected profession and the required anvil, fire or other station.
 - TSM is optional. Craft/Farm integration needs ProfessionPal; road routing also needs Shortest Path Forever.

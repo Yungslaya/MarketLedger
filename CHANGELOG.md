@@ -2,6 +2,14 @@
 
 Every released version, newest first.
 
+## 1.9.0 (2026-12-24)
+
+- **See what your bags are worth.** The Auction tab shows one total for everything on it after the AH cut, and the Vendor tab shows the vendor total.
+- **Item icons.** Every item in the lists has its picture, so you find it faster.
+- **Tidier window.** The Debug button is gone from the main window. Type `/ledger debug` if you need it.
+
+Type `/reload` after updating.
+
 ## 1.8.2 (2026-12-24)
 
 - **Prices for "of the..." gear.** Gear with a random ending, like "of the Monkey", often found no price. A bag scan and the sell form now look through every listing of that item and use the cheapest one with the same name.

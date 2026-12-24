@@ -1625,7 +1625,7 @@ local function compute(pct, wantPage)
                 page = category, id = row.id, name = row.name, action = action .. (qty > 0 and " ×" .. qty or ""),
                 auction = money(row.net), vendor = money(row.vendor), reason = reason,
                 link = row.link, bound = row.bound, qty = qty, listed = row.listed, signature = row.signature,
-                deposit = deposit, vendorEach = row.vendor, quest = row.quest > 0 and row.quest or nil,
+                net = row.net, deposit = deposit, vendorEach = row.vendor, quest = row.quest > 0 and row.quest or nil,
                 button = category == "Auction" and "Prepare" or category == "Vendor" and "Sell" or nil,
             }
         end
@@ -1888,6 +1888,10 @@ local function createRow(i)
     row:SetPoint("RIGHT", panel.body, "RIGHT", 0, 0)
     if i % 2 == 1 then ML.Skin(row, nil, { bg = ML.THEME.inset }) end
     columns(row)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(24, 24)
+    row.icon:SetPoint("LEFT", 6, 0)
+    row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     row:EnableMouse(true)
     row:SetScript("OnMouseUp", onRowMouseUp)
     row:SetScript("OnEnter", onRowEnter)
@@ -1902,6 +1906,20 @@ local function createRow(i)
     return row
 end
 
+-- One line under the list: what everything on this tab brings in. nil on the other tabs.
+function ML.PageTotal(entries)
+    local total, tab = 0, nil
+    for _, entry in ipairs(entries) do
+        local each = entry.page == "Auction" and entry.net or entry.page == "Vendor" and entry.vendorEach or nil
+        if type(each) == "number" and type(entry.qty) == "number" and entry.qty > 0 then
+            total, tab = total + each * entry.qty, entry.page
+        end
+    end
+    if not tab or total <= 0 then return nil end
+    return (tab == "Auction" and "If it all sells: " or "Vendor total: ") .. money(floor(total))
+        .. (tab == "Auction" and " after the AH cut" or "")
+end
+
 local function display(entries)
     for i, entry in ipairs(entries) do
         local row = panel.cards[i]
@@ -1910,6 +1928,10 @@ local function display(entries)
             panel.cards[i] = row
         end
         row.entry = entry
+        local icon = entry.id and C_Item and C_Item.GetItemIconByID and read(C_Item.GetItemIconByID, entry.id)
+        row.icon:SetShown(icon ~= nil)
+        if icon then row.icon:SetTexture(icon) end
+        row.item:SetPoint("LEFT", icon and 37 or 9, 0)
         -- Stop the name before the Plan column so the two never overlap; message rows use the full width.
         local plain = not (entry.action or entry.reason or entry.button)
         row.item:SetPoint("RIGHT", row, "RIGHT", plain and -9 or entry.wide and -120 or entry.plan and -460 or -430, 0)
@@ -1922,6 +1944,7 @@ local function display(entries)
         row:Show()
     end
     for i = #entries + 1, #panel.cards do panel.cards[i]:Hide() end
+    panel.total:SetText(ML.PageTotal(entries) or "")
     panel.body:SetHeight(max(1, #entries * 32))
 end
 
@@ -2502,7 +2525,7 @@ scan = function()
             return
         end
         if waiting then
-            setStatus(("AH busy; waiting to resume (%d / %d). Debug has details."):format(index, #queue))
+            setStatus(("AH busy; waiting to resume (%d / %d). Type /ledger debug for details."):format(index, #queue))
             return
         end
         -- A scan is running. Never ignore the click: say so, or start over if it has stalled.
@@ -2689,7 +2712,6 @@ local function build()
     cut:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     ML.UIButton(panel, "Scan Bags", 100, 28, scan):SetPoint("TOPRIGHT", -18, -49)
     ML.UIButton(panel, "AI Help", 94, 24, showGuide):SetPoint("TOPRIGHT", -36, -8)
-    ML.UIButton(panel, "Debug", 70, 24, function() ML:ShowDebug() end):SetPoint("TOPRIGHT", -138, -8)
     -- Which other addon may fill in a price your own scan does not have. Neither one is needed.
     local function borrowTip(self)
         if not GameTooltip then return end
@@ -2705,7 +2727,7 @@ local function build()
         borrowTip(self)
         refresh()
     end)
-    panel.borrow:SetPoint("TOPRIGHT", -214, -8)
+    panel.borrow:SetPoint("TOPRIGHT", -138, -8)
     panel.borrow:HookScript("OnEnter", borrowTip)
     panel.borrow:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     ML.UIButton(panel, "Clear Prices", 96, 25, function()
@@ -2736,7 +2758,9 @@ local function build()
     header.vendor:SetText("Vendor")
     local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 18, -166)
-    scroll:SetPoint("BOTTOMRIGHT", -36, 16)
+    scroll:SetPoint("BOTTOMRIGHT", -36, 42)
+    panel.total = ML.UIText(panel, 15, ML.C.gold)
+    panel.total:SetPoint("BOTTOMLEFT", 27, 17)
     panel.body = CreateFrame("Frame", nil, scroll)
     panel.body:SetSize(panel:GetWidth() - 54, 1)
     scroll:SetScrollChild(panel.body)
@@ -2942,6 +2966,7 @@ SLASH_MARKETLEDGER2 = "/marketledger"
 SLASH_MARKETLEDGER3 = "/ppauction"   -- the old command, from when this was part of ProfessionPal
 SlashCmdList.MARKETLEDGER = function(msg)
     local word = type(msg) == "string" and msg:lower():match("^%s*(%S+)") or ""
+    if word == "debug" and ML.db then ML:ShowDebug(); return end
     if word == "prices" and ML.db then
         local nextMode = nextBorrowMode()
         ML:Print("Prices from other addons when your scan has none: " .. BORROW_TEXT[nextMode] .. ".")
