@@ -66,6 +66,7 @@ end
 
 -- Items the next price scan should look up: signature -> Auction House item key.
 local wanted = {}
+local wantedLink = {}   -- signature -> an item link, for its name when a wide search is needed
 
 local function itemSignature(key)
     if issecretvalue and (issecretvalue(key.itemID) or issecretvalue(key.itemLevel) or
@@ -142,6 +143,7 @@ local function price(link)
     local signature = itemSignature(key)
     if not signature then return end
     wanted[signature] = key
+    if type(link) == "string" then wantedLink[signature] = link end
     local listed = savedPrices()[signature]
     local source
     if not listed then listed, source = ML.BorrowedPrice(link, id) end
@@ -688,8 +690,45 @@ local function undercutPrice(live, commodity)
 end
 ML.UndercutPrice = undercutPrice
 
+-- The name inside an item link: "Brutish Breastplate of the Champion".
+local function linkName(link)
+    return type(link) == "string" and link:match("|h%[(.-)%]|h") or nil
+end
+ML.LinkName = linkName
+
+-- Gear with a random suffix ("of the Champion") often gets no answer to a search by its exact key,
+-- though WoW's own sell list shows it: that list searches by item ID and holds every suffix. When
+-- the exact search finds nothing, ask the same way WoW does and count only listings with the same
+-- name. (A Brutish Breastplate was listed at its 6g plan price while others asked 5g.)
+local function sendWideSearch(key)
+    if not (ah and ah.SendSellSearchQuery and key) then return false end
+    -- Blizzard: "ItemKey should have its iLVL and suffix cleared before calling" (their sell list
+    -- does the same). With the suffix left in, the Auction House never answered and the scan stalled.
+    local wide = { itemID = key.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = key.battlePetSpeciesID or 0 }
+    local ok, accepted = pcall(ah.SendSellSearchQuery, wide, {}, true)
+    return ok and ((issecretvalue and issecretvalue(accepted)) or accepted ~= false)
+end
+
+-- An item search answer for this request: the exact key, or (after a wide search) any key of the item.
+local function itemAnswerFor(resultKey, signature, itemID, wide)
+    if type(resultKey) ~= "table" then return false end
+    if wide then
+        return not (issecretvalue and issecretvalue(resultKey.itemID)) and resultKey.itemID == itemID
+    end
+    return itemSignature(resultKey) == signature
+end
+
+-- True when a search result row is the same named item (rows without a link are kept).
+local function sameName(row, name)
+    if not name then return true end
+    local rowName = linkName(row and row.itemLink)
+    return rowName == nil or rowName == name
+end
+ML.SendWideSearch, ML.ItemAnswerFor, ML.SameName = sendWideSearch, itemAnswerFor, sameName
+
 -- Lowest price per item among other players' listings in a search result, or nil.
-local function lowestOtherAsk(event, resultKey)
+-- name: only count listings with this item name (used after a wide search).
+local function lowestOtherAsk(event, resultKey, name)
     local best
     if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
         local count = read(ah.GetNumCommoditySearchResults, resultKey)
@@ -704,7 +743,9 @@ local function lowestOtherAsk(event, resultKey)
         for i = 1, (type(count) == "number" and count or 0) do
             local row = read(ah.GetItemSearchResultInfo, resultKey, i)
             local value = row and row.buyoutAmount
-            if type(value) == "number" and value > 0 and not row.containsOwnerItem then best = min(best or value, value) end
+            if type(value) == "number" and value > 0 and not row.containsOwnerItem and sameName(row, name) then
+                best = min(best or value, value)
+            end
         end
     end
     return best and floor(best)
@@ -763,14 +804,20 @@ end
 function ML.LiveResults(event, resultKey)
     local wait = livePending
     if not wait or (issecretvalue and issecretvalue(resultKey)) then return end
-    if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+    local commodity = event == "COMMODITY_SEARCH_RESULTS_UPDATED"
+    if commodity then
         if resultKey ~= wait.itemID then return end
-    elseif type(resultKey) ~= "table" or itemSignature(resultKey) ~= wait.signature then
+    elseif not itemAnswerFor(resultKey, wait.signature, wait.itemID, wait.wide) then
         return
     end
+    local live = lowestOtherAsk(event, resultKey, wait.wide and wait.name)
+    if not live and not commodity and not wait.wide and wait.name and sendWideSearch(wait.key) then
+        wait.wide = true
+        trace("Live price: no exact match; searching every listing of " .. tostring(wait.name))
+        return true
+    end
     livePending = nil
-    applyLive(wait.row, lowestOtherAsk(event, resultKey), wait.scanPrice, wait.itemID,
-        event == "COMMODITY_SEARCH_RESULTS_UPDATED")
+    applyLive(wait.row, live, wait.scanPrice, wait.itemID, commodity)
     prepareListing(wait.row)
     return true
 end
@@ -797,7 +844,8 @@ local function prepare(row)
         if busy then row.liveNote = "Scan running; using your scan price." end
         return prepareListing(row)
     end
-    local wait = { row = row, signature = signature, itemID = key.itemID, scanPrice = row.listed }
+    local wait = { row = row, signature = signature, itemID = key.itemID, scanPrice = row.listed,
+        key = key, name = linkName(row.link) }
     livePending = wait
     setStatus("Checking the current lowest price...")
     local function fallBack(note, why)
@@ -2474,7 +2522,9 @@ scan = function()
     if ML.db.ledgerStockPlans then ML.db.ledgerStockPlans[charKey()] = nil end
     refresh()
     queue, index = {}, 0
-    for signature, key in pairs(wanted) do queue[#queue + 1] = { signature = signature, key = key } end
+    for signature, key in pairs(wanted) do
+        queue[#queue + 1] = { signature = signature, key = key, name = ML.LinkName(wantedLink[signature]) }
+    end
     if #queue == 0 then
         queue = nil
         setStatus("No items to scan.")
@@ -2504,7 +2554,7 @@ local function receive(event, resultKey)
             if type(value) == "number" and value > 0 then best = min(best or value, value) end
         end
     else
-        if type(resultKey) ~= "table" or itemSignature(resultKey) ~= current.signature then return end
+        if not ML.ItemAnswerFor(resultKey, current.signature, current.key.itemID, current.wide) then return end
         local count = read(ah.GetNumItemSearchResults, resultKey)
         if type(count) ~= "number" then return end
         for i = 1, count do
@@ -2512,9 +2562,16 @@ local function receive(event, resultKey)
             local value = row and row.buyoutAmount
             -- buyoutAmount is already the price of one item (what the Buyout column shows).
             -- Dividing it by the listing's quantity made stacked items look almost free.
-            if type(value) == "number" and value > 0 then
+            if type(value) == "number" and value > 0 and (not current.wide or ML.SameName(row, current.name)) then
                 best = min(best or value, value)
             end
+        end
+        -- Random-suffix gear: the exact search can come back empty. Ask by item ID once, as WoW's
+        -- sell list does, and keep only listings with the same name.
+        if not best and not current.wide and current.name and ML.SendWideSearch(current.key) then
+            current.wide = true
+            trace("No exact match; searching every listing of " .. current.name)
+            return
         end
     end
     -- A lowest ask far over the usual price can be an incomplete or old answer (Iron Bar came back at
@@ -2775,6 +2832,7 @@ for _, event in ipairs({ "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED", "AUCTION_HOUS
     "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", "AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED" }) do
     pcall(events.RegisterEvent, events, event)
 end
+pcall(events.RegisterEvent, events, "ITEM_SEARCH_RESULTS_ADDED")   -- WoW's own lists treat it like UPDATED
 pcall(events.RegisterEvent, events, "ADDON_ACTION_BLOCKED")
 pcall(events.RegisterEvent, events, "ADDON_ACTION_FORBIDDEN")
 events:SetScript("OnEvent", function(_, event, key, action)
@@ -2790,7 +2848,9 @@ events:SetScript("OnEvent", function(_, event, key, action)
         if current and key == "MarketLedger" and type(action) == "string" and action:find("SendSearchQuery", 1, true) then
             incompleteScan("WoW blocked Market Ledger's Auction House search.")
         end
-    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
+    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED"
+        or event == "ITEM_SEARCH_RESULTS_ADDED" then
+        event = event == "ITEM_SEARCH_RESULTS_ADDED" and "ITEM_SEARCH_RESULTS_UPDATED" or event
         if not current and ((ML.Flip and ML.Flip.Results(event, key)) or ML.LiveResults(event, key)) then return end
         receive(event, key)
     elseif event == "MERCHANT_SHOW" or event == "MERCHANT_CLOSED" then

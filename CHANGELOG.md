@@ -2,6 +2,12 @@
 
 Every released version, newest first.
 
+## 1.8.2 (2026-12-24)
+
+- **Prices for "of the..." gear.** Gear with a random ending, like "of the Monkey", often found no price. A bag scan and the sell form now look through every listing of that item and use the cheapest one with the same name.
+
+Type `/reload` after updating.
+
 ## 1.8.1 (2026-12-06)
 
 - **Flip sales counted right.** Two sales of the same item at the same price now both count. A sale counts once its mail really leaves your inbox, so taking mail with full bags no longer counts a buy twice.
