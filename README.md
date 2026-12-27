@@ -8,9 +8,9 @@
 
 Market Ledger scans your bags at the Auction House and tells you what to **auction, vendor, craft, keep or farm**. When you sell, it checks the live lowest price, undercuts it, and fills in WoW's sell form for you. You always click the final Create Auction yourself.
 
-[![Watch the video: four addons with one new look](https://img.youtube.com/vi/2W8BDpfz9jg/maxresdefault.jpg)](https://youtu.be/2W8BDpfz9jg)
+[![Watch the video: What to auction, vendor or keep](https://img.youtube.com/vi/R8M_opipqlM/maxresdefault.jpg)](https://youtu.be/R8M_opipqlM)
 
-**[Watch the video on YouTube](https://youtu.be/2W8BDpfz9jg)**
+**[Watch the video on YouTube](https://youtu.be/R8M_opipqlM)**
 
 ![Market Ledger checks your bags at the Auction House](https://raw.githubusercontent.com/Yungslaya/MarketLedger/main/.previews/01-ml-scan.jpg)
 
