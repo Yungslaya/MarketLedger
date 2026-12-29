@@ -20,7 +20,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 # Same number as the Market Ledger release it ships with.
-VERSION = "1.9.0"
+VERSION = "1.9.1"
 
 # ---------- finding WoW ----------
 

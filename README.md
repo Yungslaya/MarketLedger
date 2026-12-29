@@ -75,7 +75,7 @@ Your scan shows **asking prices**, not completed sales. Unknown prices stay unkn
 - **/ledger tooltip** turns tooltip prices on or off.
 - **/ledgerdebug** opens scan details when something gets stuck.
 
-## More from Dragbag's Emporium
+## More from Undergeared
 
 Four addons with one shared look. Use one, or all four.
 
@@ -85,6 +85,7 @@ Four addons with one shared look. Use one, or all four.
 
 ## What's new
 
+- **1.9.1:** A new icon, and the maker is now called Undergeared. Fully restart WoW after updating.
 - **1.9.0:** The Auction and Vendor tabs show one total for your bags, and every item has its icon. /reload after updating.
 - **1.8.2:** Bag scans and the sell form find prices for gear with random endings, like "of the Monkey". /reload after updating.
 - **1.8.1:** Flip sales of the same item at the same price all count, a buy is no longer counted twice when your bags are full, and version alerts only come from your group or guild. /reload after updating.

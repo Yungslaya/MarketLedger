@@ -166,12 +166,12 @@ end
 -- "/ledger news" opens it again. Shared ornate news window for the addon family.
 
 local NEWS = {
+    { v = "1.9.1", date = "2026-12-28", items = { { "New icon and name", "A new icon, and the maker is now called Undergeared." } }, notes = {  } },
     { v = "1.9.0", date = "2026-12-24", items = { { "See what your bags are worth", "The Auction tab shows one total for everything on it after the AH cut, and the Vendor tab shows the vendor total." }, { "Item icons", "Every item in the lists has its picture, so you find it faster." }, { "Tidier window", "The Debug button is gone from the main window. Type |cffffffff/ledger debug|r if you need it." } }, notes = {  } },
     { v = "1.8.2", date = "2026-12-24", items = { { "Prices for \"of the...\" gear", "Gear with a random ending, like \"of the Monkey\", often found no price. A bag scan and the sell form now look through every listing of that item and use the cheapest one with the same name." } }, notes = {  } },
     { v = "1.8.1", date = "2026-12-06", items = { { "Flip sales counted right", "Two sales of the same item at the same price now both count. A sale counts once its mail really leaves your inbox, so taking mail with full bags no longer counts a buy twice." }, { "Safer version alerts", "Only your group or guild can tell you a newer version is out, and odd messages are ignored." } }, notes = {  } },
     { v = "1.8.0", date = "2026-12-05", items = { { "Your profit on item tooltips", "Point at an item you have sold on the Auction House to see how many you sold and your average price. If you bought it on the Auction House, it also shows your profit each after the Auction House cut. Counts sales and buys from the mail you take from now on. Type |cffffffff/ledger profit|r to turn it off or on." } }, notes = {  } },
     { v = "1.7.5", date = "2026-12-02", items = { { "Gear scan progress", "A full Gear scan now shows how far along it is (10%, 20%...) instead of sitting at 0%." }, { "More of it translated", "The Gear, Flip and Plan tabs, tooltips and chat messages now show in German, French, Spanish, Russian and Chinese too." } }, notes = {  } },
-    { v = "1.7.4", date = "2026-11-28", items = { { "Quest log items kept", "Items a quest in your quest log still needs are kept, from any guide or with no guide at all. Before, only the RestedXP guide you were on counted, so items for a quest from an earlier guide could be sold." }, { "No double counting", "When your guide and your quest log ask for the same item, the bigger amount is kept." } }, notes = {  } },
 }                 -- { { v = "1.2.5", date = "...", items = { "..." }, notes = { "..." } }, ... } newest first
 local ICON = "Interface\\Icons\\INV_Scroll_03"
 local SLASH_KEY, SLASH = "MARKETLEDGER", "/ledger"
@@ -222,7 +222,7 @@ local function button(parent, value, w, fn, red)
     b:SetScript("OnClick", fn)
     return b
 end
-local KIT = 5
+local KIT = 6
 local HUB = _G.DragbagAddonsNews
 if type(HUB) ~= "table" then HUB = { addons = {}, order = {} }; _G.DragbagAddonsNews = HUB end
 if (HUB.kit or 0) < KIT then
@@ -252,7 +252,7 @@ if (HUB.kit or 0) < KIT then
         local mid=f:CreateTexture(nil,"BACKGROUND"); mid:SetTexture(MEDIA .. "news-mid.tga")
         mid:SetPoint("TOPLEFT",top,"BOTTOMLEFT"); mid:SetPoint("BOTTOMRIGHT",bot,"TOPRIGHT")
         mid:SetTexCoord(0,890/1024,0,160/256)
-        local brand = label(f,170,12,560,26,"DRAGBAG’S EMPORIUM",15,TITLE,true); brand:SetJustifyH("CENTER")
+        local brand = label(f,170,12,560,26,"UNDERGEARED",15,TITLE,true); brand:SetJustifyH("CENTER")
         f.title = label(f,100,52,700,60,"WHAT’S NEW",43,TITLE,true); f.title:SetJustifyH("CENTER")
         f.sub = label(f,90,128,720,28,"",17); f.sub:SetJustifyH("CENTER")
         local close = CreateFrame("Button",nil,f,"BackdropTemplate")

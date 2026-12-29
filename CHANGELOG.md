@@ -2,6 +2,12 @@
 
 Every released version, newest first.
 
+## 1.9.1 (2026-12-28)
+
+- **New icon and name.** A new icon, and the maker is now called Undergeared.
+
+Fully restart WoW after updating.
+
 ## 1.9.0 (2026-12-24)
 
 - **See what your bags are worth.** The Auction tab shows one total for everything on it after the AH cut, and the Vendor tab shows the vendor total.
